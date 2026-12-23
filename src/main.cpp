@@ -178,6 +178,11 @@ constexpr uint32_t kConfirmCheckPeriodMs = 1000;   // OTA confirm, while it can 
 constexpr uint32_t kBmsStartupDelayMs = 2000;
 constexpr uint32_t kInterFrameGapMs = 100;
 constexpr uint32_t kBmsCycleIdleMs = 2000;
+// Part of that idle time, before the dashboard push: two canTask ticks and
+// margin, so the pushed limit is calculated from this cycle's reading.
+constexpr uint32_t kPushAfterPollMs = 600;
+static_assert(kPushAfterPollMs > 2 * kSmaTxPeriodMs && kPushAfterPollMs < kBmsCycleIdleMs,
+              "the push must wait for canTask and fit in the idle time");
 
 // Everything bmsTask keeps between cycles.
 struct BmsPollState
@@ -353,12 +358,13 @@ void bmsTask(void *pvParameters)
     pollBasicInfo(st);
     vTaskDelay(pdMS_TO_TICKS(kInterFrameGapMs));
     pollCells(st);
-    pushLiveData();
     vTaskDelay(pdMS_TO_TICKS(kInterFrameGapMs));
     pollMosfet(st);
     vTaskDelay(pdMS_TO_TICKS(kInterFrameGapMs));
     pollAlarms(st);
-    vTaskDelay(pdMS_TO_TICKS(kBmsCycleIdleMs));
+    vTaskDelay(pdMS_TO_TICKS(kPushAfterPollMs));
+    pushLiveData();
+    vTaskDelay(pdMS_TO_TICKS(kBmsCycleIdleMs - kPushAfterPollMs));
   }
 }
 

@@ -148,6 +148,19 @@ static void test_manual_maintenance_on_the_wire(void)
     TEST_ASSERT_EQUAL_UINT16(560, l.cvl); // kMaintCvlDeciV
 }
 
+static void test_maintenance_spread_derated_on_the_wire(void)
+{
+    // maintAmps 80 A, factor 0.5 on maxChargeA 100 A -> 50 A goes out.
+    TEST_ASSERT_TRUE(cfg.maintAmps.set(80.0));
+    DashboardData d = healthyPack();
+    d.cellSpreadMv = 105;
+    UiCommands ui;
+    ui.manualMaintForce = true;
+    Limits l = tick(d, freshLink(), ui);
+    TEST_ASSERT_EQUAL_UINT16(500, l.ccl);
+    TEST_ASSERT_EQUAL_UINT16(0, l.dcl);
+}
+
 static void test_maintenance_cvl_capped_below_normal_on_the_wire(void)
 {
     // #60: with cvMaxCharge lowered so normal CVL (55.2 V -> 552) is below
@@ -194,6 +207,7 @@ int main(int, char **)
     RUN_TEST(test_stale_cells_zero_both_on_the_wire);
     RUN_TEST(test_reset_request_zeroes_dvl_on_the_wire);
     RUN_TEST(test_manual_maintenance_on_the_wire);
+    RUN_TEST(test_maintenance_spread_derated_on_the_wire);
     RUN_TEST(test_maintenance_cvl_capped_below_normal_on_the_wire);
     return UNITY_END();
 }

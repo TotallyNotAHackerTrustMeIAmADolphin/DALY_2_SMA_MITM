@@ -56,8 +56,9 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
   `test/test_glideslope/` case per change.
 - Hard cutoff/alarm gate use **raw** cell voltage; the taper between them
   uses **smoothed** — never swap (`docs/adr/0001-...md`).
-- Maintenance mode never bypasses the hard cutoff/alarm gate, only the
-  taper/full-current branch.
+- Maintenance mode (force charge) only caps the charge limit at `maintAmps`;
+  it never raises it above the normal limit (cutoff, gate, taper, spread
+  derating, `maxChargeA`).
 - Every current limit goes through `toDeciAmps()`; CVL/DVL through
   `toDeciVolts()` — floor at 0, saturate at 65535, map NaN/negative to 0,
   never a bare `(uint16_t)` cast.

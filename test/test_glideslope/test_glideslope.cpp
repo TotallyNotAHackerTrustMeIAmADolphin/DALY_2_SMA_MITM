@@ -30,7 +30,7 @@ static void test_ccl_mid_taper(void)
     TEST_ASSERT_EQUAL(525, calculateCCL(cfg, 3.35f, 3.35f, 0, true, false));
 }
 static void test_ccl_zero_at_hard_max(void) { TEST_ASSERT_EQUAL(0, calculateCCL(cfg, 3.5f, 3.5f, 0, true, false)); }
-static void test_ccl_maintenance_overrides(void) { TEST_ASSERT_EQUAL(200, calculateCCL(cfg, 3.0f, 3.0f, 0, true, true)); }
+static void test_ccl_maintenance_caps_at_maint_amps(void) { TEST_ASSERT_EQUAL(200, calculateCCL(cfg, 3.0f, 3.0f, 0, true, true)); }
 
 // --- Maintenance never bypasses the hard cutoff or alarm gate (#60) ---
 
@@ -58,7 +58,7 @@ static void test_ccl_maintenance_clamped_to_smaller_maint_amps_at_gate(void)
 static void test_ccl_maintenance_below_gate_unchanged(void)
 {
     // Below both the cutoff and the gate: maintAmps still passes through
-    // unclamped, same as test_ccl_maintenance_overrides.
+    // unclamped, same as test_ccl_maintenance_caps_at_maint_amps.
     TEST_ASSERT_EQUAL(200, calculateCCL(cfg, 3.0f, 3.39f, 0, true, true));
 }
 
@@ -194,6 +194,48 @@ static void test_ccl_derated_by_spread_at_midpoint(void)
     TEST_ASSERT_EQUAL(500, calculateCCL(cfg, 3.0f, 3.0f, 105, true, false));
 }
 
+// --- Maintenance never exceeds the normal, derated limit ---
+
+static void test_ccl_maintenance_follows_spread_derating(void)
+{
+    // maintAmps 80A. 105mV -> factor 0.5: normal limit 50A -> 500, not 800.
+    cfg.maintAmps.setUnchecked(80.0f);
+    TEST_ASSERT_EQUAL(800, calculateCCL(cfg, 3.0f, 3.0f, 60, true, true));
+    TEST_ASSERT_EQUAL(500, calculateCCL(cfg, 3.0f, 3.0f, 105, true, true));
+    // Full derating: down to trickle, like normal charging.
+    TEST_ASSERT_EQUAL(50, calculateCCL(cfg, 3.0f, 3.0f, 150, true, true));
+}
+
+static void test_ccl_maintenance_follows_taper(void)
+{
+    // Mid-taper: normal limit 52.5A -> 525, not 800.
+    cfg.maintAmps.setUnchecked(80.0f);
+    TEST_ASSERT_EQUAL(525, calculateCCL(cfg, 3.35f, 3.35f, 0, true, true));
+}
+
+static void test_ccl_maintenance_small_maint_amps_not_scaled(void)
+{
+    // The derating caps, it doesn't scale: 20A is under the derated 50A.
+    TEST_ASSERT_EQUAL(200, calculateCCL(cfg, 3.0f, 3.0f, 105, true, true));
+}
+
+static void test_ccl_maintenance_never_above_max_charge(void)
+{
+    cfg.maintAmps.setUnchecked(200.0f); // maxChargeA is 100A
+    TEST_ASSERT_EQUAL(1000, calculateCCL(cfg, 3.0f, 3.0f, 0, true, true));
+}
+
+static void test_ccl_maintenance_never_above_normal_limit(void)
+{
+    // Whole range, coarse grid: maintenance must never raise the limit.
+    cfg.maintAmps.setUnchecked(200.0f);
+    for (int mv = 2900; mv <= 3600; mv += 10)
+        for (int rawMv = mv - 100; rawMv <= mv + 200; rawMv += 20)
+            for (int spread = 0; spread <= 200; spread += 10)
+                TEST_ASSERT_LESS_OR_EQUAL(calculateCCL(cfg, mv / 1000.0f, rawMv / 1000.0f, (uint16_t)spread, true, false),
+                                          calculateCCL(cfg, mv / 1000.0f, rawMv / 1000.0f, (uint16_t)spread, true, true));
+}
+
 static void test_ccl_derated_by_spread_never_below_trickle(void)
 {
     // spread=150mV = spreadMaxMv -> factor 0.0. 100A * 0.0 = 0A, but
@@ -215,15 +257,13 @@ static void test_dcl_derated_by_spread_never_below_limp(void)
     TEST_ASSERT_EQUAL(150, calculateDCL(cfg, 3.3f, 3.3f, 150, true, false));
 }
 
-static void test_hard_gates_and_maintenance_unaffected_by_spread(void)
+static void test_hard_gates_unaffected_by_spread(void)
 {
-    // A huge spread (200mV, well past spreadMaxMv) changes nothing on any
-    // branch that returns before the spread factor is computed: the gate,
-    // the hard cutoff, or maintenance mode. Same values as their
-    // spread-free counterparts above.
+    // A huge spread (200mV, well past spreadMaxMv) changes nothing at the
+    // gate or the hard cutoff, nor DCL 0 in maintenance. Same values as
+    // their spread-free counterparts above.
     TEST_ASSERT_EQUAL(50, calculateCCL(cfg, 3.4f, 3.4f, 200, true, false));
     TEST_ASSERT_EQUAL(0, calculateCCL(cfg, 3.5f, 3.5f, 200, true, false));
-    TEST_ASSERT_EQUAL(200, calculateCCL(cfg, 3.0f, 3.0f, 200, true, true));
     TEST_ASSERT_EQUAL(150, calculateDCL(cfg, 3.1f, 3.1f, 200, true, false));
     TEST_ASSERT_EQUAL(0, calculateDCL(cfg, 3.0f, 3.0f, 200, true, false));
     TEST_ASSERT_EQUAL(0, calculateDCL(cfg, 3.3f, 3.3f, 200, true, true));
@@ -537,7 +577,7 @@ int main(int, char **)
     RUN_TEST(test_ccl_trickle_at_alarm_gate);
     RUN_TEST(test_ccl_mid_taper);
     RUN_TEST(test_ccl_zero_at_hard_max);
-    RUN_TEST(test_ccl_maintenance_overrides);
+    RUN_TEST(test_ccl_maintenance_caps_at_maint_amps);
     RUN_TEST(test_ccl_maintenance_zero_at_hard_cutoff);
     RUN_TEST(test_ccl_maintenance_clamped_to_trickle_at_gate);
     RUN_TEST(test_ccl_maintenance_clamped_to_smaller_maint_amps_at_gate);
@@ -564,7 +604,12 @@ int main(int, char **)
     RUN_TEST(test_ccl_derated_by_spread_never_below_trickle);
     RUN_TEST(test_dcl_derated_by_spread_at_midpoint);
     RUN_TEST(test_dcl_derated_by_spread_never_below_limp);
-    RUN_TEST(test_hard_gates_and_maintenance_unaffected_by_spread);
+    RUN_TEST(test_hard_gates_unaffected_by_spread);
+    RUN_TEST(test_ccl_maintenance_follows_spread_derating);
+    RUN_TEST(test_ccl_maintenance_follows_taper);
+    RUN_TEST(test_ccl_maintenance_small_maint_amps_not_scaled);
+    RUN_TEST(test_ccl_maintenance_never_above_max_charge);
+    RUN_TEST(test_ccl_maintenance_never_above_normal_limit);
     RUN_TEST(test_ccl_just_above_taper_start);
     RUN_TEST(test_ccl_trickle_between_gate_and_max);
     RUN_TEST(test_ccl_zero_above_hard_max);

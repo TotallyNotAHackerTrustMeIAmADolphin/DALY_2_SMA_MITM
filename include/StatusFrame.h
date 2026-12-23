@@ -248,10 +248,10 @@ namespace StatusFrame
 
         d.events.bmsTimeoutS = cfg.bmsTimeout;
 
-        // Raw gate/cutoff always apply (maintenance only changes the taper
-        // branch). Stale ticks emit nothing and keep the active flags, but
-        // drop any running clear timer: "cleared" must mean 60 s of observed
-        // fresh, clear data, not a gap.
+        // Raw gate/cutoff always apply, in maintenance too. Stale ticks emit
+        // nothing and keep the active flags, but drop any running clear
+        // timer: "cleared" must mean 60 s of observed fresh, clear data, not
+        // a gap.
         d.events.rawMaxV = data.maxCellVoltageRaw;
         d.events.cutoffV = cfg.cvMaxCharge;
         d.events.gateV = cfg.cvHighAlarmGate;

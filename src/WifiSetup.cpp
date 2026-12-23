@@ -28,9 +28,10 @@ namespace
         bool connected() override
         {
             // The name too: a late "got IP" of the previous network must not
-            // pass for the new one working.
+            // pass for the new one working. After disconnect() only the
+            // status counts, or begin() would come too early and do nothing.
             return wifiReady.load(std::memory_order_acquire) && WiFi.status() == WL_CONNECTED &&
-                   WiFi.SSID() == ssid_;
+                   (ssid_[0] == '\0' || WiFi.SSID() == ssid_);
         }
         void connect(const char *ssid, const char *password) override
         {
@@ -40,6 +41,7 @@ namespace
         void disconnect() override
         {
             waitForWifi();
+            ssid_[0] = '\0';
             WiFi.disconnect();
         }
         void save(const char *ssid, const char *password) override
@@ -88,7 +90,7 @@ namespace
         void endScan() override { WiFi.scanDelete(); }
 
     private:
-        char ssid_[ImprovSerial::kMaxSsid + 1] = {}; // the network we asked for
+        char ssid_[ImprovSerial::kMaxSsid + 1] = {}; // the network we asked for, if any
     };
 
     ArduinoPort port;

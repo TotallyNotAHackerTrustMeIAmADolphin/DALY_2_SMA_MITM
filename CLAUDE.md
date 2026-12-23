@@ -102,6 +102,7 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
 | `loop()` (core 1) | OTA, SD telemetry every 10s, 10-min health log. |
 | `async_tcp` | Async Web Server + SSE. |
 | SD writer task | Queue-fed CSV/log writer (`SDLogger`). |
+| WiFi setup task (core 1) | Public build only: answers the browser installer on the USB serial port. |
 | WiFi event task | Records transitions into the WiFi event latch; no logging/I/O itself. |
 
 **Boot order:** SD → config (`ConfigStore::load()`) → BMS+CAN drivers and

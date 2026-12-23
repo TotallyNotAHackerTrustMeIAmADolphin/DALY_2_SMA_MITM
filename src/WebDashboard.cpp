@@ -7,8 +7,8 @@
 #include "ConfigStore.h"
 #include "ConfigForm.h"
 #include "MutexLock.h"
-#include <SD.h>
 #include <cstddef>
+#include <memory>
 
 // Guards currentData/cfg; defined in main.cpp. Only saveConfig() below
 // touches it in this file.
@@ -24,6 +24,9 @@ namespace
 
     // saveConfig()'s dataMutex take - see the comment at its call site.
     constexpr TickType_t kSaveLockTimeout = pdMS_TO_TICKS(300);
+
+    // Closes a log download whose client has acknowledged nothing for this long.
+    constexpr uint32_t kDownloadIdleTimeoutS = 15;
 
     // A value or limit of s, formatted with its display precision - for the
     // /config page and range text, not the [CFG] log (see formatSettingValue).
@@ -87,12 +90,8 @@ void WebDashboard::broadcastTelemetry(const DashboardData &data)
 
 void WebDashboard::saveConfig(AsyncWebServerRequest *request)
 {
-    // Captured before copy is mutated below, so it holds the pre-save value
-    // of every setting for the post-save "[CFG] <label>: <old> -> <new>"
-    // log lines - reading *_cfg here without the lock is fine (this handler
-    // is the only writer of *_cfg and always runs on the async_tcp task, so
-    // *_cfg can't change underneath it).
-    const SystemConfig before = *_cfg;
+    // Reading *_cfg without the lock is fine throughout: this handler is its
+    // only writer and always runs on the async_tcp task.
     SystemConfig copy = *_cfg;
 
     std::vector<String> errors;
@@ -118,6 +117,10 @@ void WebDashboard::saveConfig(AsyncWebServerRequest *request)
         return;
     }
 
+    // The pre-save values, for the "[CFG] <label>: <old> -> <new>" log lines
+    // below. On the heap: one SystemConfig on this task's stack is enough (#135).
+    const std::unique_ptr<const SystemConfig> before(new SystemConfig(*_cfg));
+
     // canTask reads *_cfg under dataMutex and only waits 20 ms for it per
     // 250 ms SMA frame, so this holds the lock for nothing but the publish
     // itself; the NVS write (flash erase/write, tens of ms) runs after the
@@ -137,7 +140,7 @@ void WebDashboard::saveConfig(AsyncWebServerRequest *request)
 
     // Only now that the save has fully succeeded (published under the lock
     // and written to NVS), never for a refused save.
-    ConfigForm::logChanges(before, copy, [this](const char *line)
+    ConfigForm::logChanges(*before, copy, [this](const char *line)
                             { logTo(_debugCb, "%s", line); });
 
     request->redirect("/");
@@ -286,24 +289,35 @@ void WebDashboard::handleLogDownload(AsyncWebServerRequest *request)
     if (!findLogFile(request, name, size))
         return;
 
-    String sdPath;
-    auto lock = SDLogger::beginDownload(name, sdPath);
-    if (!lock)
+    std::shared_ptr<SDLogger::Download> download;
+    SDLogger::ReadResult r = SDLogger::openDownload(name, download);
+    if (r != SDLogger::ReadResult::Ok)
     {
-        request->send(503, "text/plain", "SD card busy, try again");
+        sendReadFailure(request, r, "");
         return;
     }
 
-    // Held for the whole transfer (accepted tradeoff: the background writer
-    // drops samples it can't log during that window). Force a stalled
-    // client's disconnect within 5s so the lock can't be held indefinitely;
-    // resetting the shared_ptr in onDisconnect releases it exactly once,
-    // whichever side closes the connection.
-    request->client()->setAckTimeout(5000);
-    request->onDisconnect([lock]() mutable
-                           { lock.reset(); });
+    // The filler owns the open file, so it closes with the response, whoever
+    // ends the connection. No lock is held between two calls (#135).
+    AsyncWebServerResponse *response = request->beginResponse(
+        name.endsWith(".csv") ? "text/csv" : "text/plain", download->size(),
+        [request, download](uint8_t *buffer, size_t maxLen, size_t index) -> size_t
+        {
+            // send() cleared the rx timeout, and AsyncTCP's ack timeout misses
+            // a client that vanishes after a partial ACK. The first call here
+            // comes after send(), so this one sticks.
+            if (index == 0)
+                request->client()->setRxTimeout(kDownloadIdleTimeoutS);
 
-    request->send(SD, sdPath, name.endsWith(".csv") ? "text/csv" : "text/plain", true /* download */);
+            // 0 on a card failure ends the response short of Content-Length, so
+            // the client sees a failed download. Don't client()->close() here:
+            // the first call runs inside AsyncTCP's receive handler, which
+            // still uses the client afterwards. Nor RESPONSE_TRY_AGAIN: with
+            // nothing in flight the library can stop calling back after it.
+            return download->read(buffer, maxLen);
+        });
+    response->addHeader("Content-Disposition", "attachment; filename=\"" + name + "\"");
+    request->send(response);
 }
 
 void WebDashboard::handleGraph(AsyncWebServerRequest *request)

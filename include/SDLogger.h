@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include <FS.h>
 #include <vector>
 #include <atomic>
 #include <memory>
@@ -23,9 +24,9 @@ public:
         uint32_t size;
     };
 
-    // What readTail()/readGraphSeries() can return: Ok, a busy lock (or
-    // the card never mounted), the file not opening, or the source file
-    // over this function's own size cap.
+    // What readTail()/readGraphSeries()/openDownload() can return: Ok, a
+    // busy lock (or the card never mounted), the file not opening, or the
+    // source file over the function's own size cap (openDownload() has none).
     enum class ReadResult
     {
         Ok,
@@ -59,11 +60,35 @@ public:
     // MaxCellV,ReqI, so the output stays small regardless of source size.
     static ReadResult readGraphSeries(const String &fileName, size_t targetPoints, String &outCSV);
 
-    // Holds the SD lock for a whole download and resolves fileName to its
-    // SD path in outPath. Null if the lock couldn't be acquired. The
-    // caller resets the shared_ptr when its connection closes, releasing
-    // the lock exactly then.
-    static std::shared_ptr<MutexLock> beginDownload(const String &fileName, String &outPath);
+    // An open log file being sent to a client. Takes the SD lock per read(),
+    // never between them: a client can take minutes over a download, and the
+    // writer needs the card meanwhile (#135). The file closes when the last
+    // shared_ptr goes.
+    class Download
+    {
+    public:
+        explicit Download(const File &file) : file_(file), size_(file_.size()) {}
+        ~Download();
+        Download(const Download &) = delete;
+        Download &operator=(const Download &) = delete;
+
+        // Size when opened. The writer may append to today's file while it
+        // is being sent; those rows are not part of this download.
+        uint32_t size() const { return size_; }
+
+        // Next bytes in file order. 0 before size() bytes were delivered
+        // means the card failed or stayed busy: give the transfer up.
+        size_t read(uint8_t *buf, size_t len);
+
+    private:
+        File file_;
+        uint32_t size_;
+    };
+
+    // Opens fileName (a name listLogFiles() returned) for sending. Busy if
+    // another download is still open - one at a time, to keep file handles
+    // free for the writer. Call from async_tcp only.
+    static ReadResult openDownload(const String &fileName, std::shared_ptr<Download> &out);
 
     // Snapshot of the writer's drop/failure counters, folded into the
     // periodic health log.
@@ -87,6 +112,8 @@ private:
     static bool initialized;
     static QueueHandle_t logQueue;
     static SemaphoreHandle_t sdMutex_;
+    // The download in progress, if any. Only touched on async_tcp.
+    static std::weak_ptr<Download> activeDownload_;
 
     // Backing counters for stats().
     static std::atomic<uint32_t> droppedQueueFull_;

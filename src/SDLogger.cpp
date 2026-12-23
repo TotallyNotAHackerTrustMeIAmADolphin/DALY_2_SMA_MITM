@@ -12,6 +12,7 @@
 bool SDLogger::initialized = false;
 QueueHandle_t SDLogger::logQueue = NULL;
 SemaphoreHandle_t SDLogger::sdMutex_ = NULL;
+std::weak_ptr<SDLogger::Download> SDLogger::activeDownload_;
 LogSink SDLogger::debugCb = nullptr;
 std::atomic<uint32_t> SDLogger::droppedQueueFull_{0};
 std::atomic<uint32_t> SDLogger::droppedLockTimeout_{0};
@@ -63,15 +64,6 @@ namespace
 
         outSize = size;
         return SDLogger::ReadResult::Ok;
-    }
-
-    // All web routes run on async_tcp: if it already holds sdMutex_ (a
-    // download in progress), fail now instead of waiting on itself (#116).
-    TickType_t webLockTimeout(SemaphoreHandle_t mutex, TickType_t t)
-    {
-        if (xSemaphoreGetMutexHolder(mutex) == xTaskGetCurrentTaskHandle())
-            return 0;
-        return t;
     }
 
     // Reads file in kSdReadChunkBytes pieces up to limitBytes, calling
@@ -285,7 +277,7 @@ bool SDLogger::listLogFiles(std::vector<LogFileInfo> &outFiles)
     if (!initialized) // no card mounted: empty list, not a busy-card error
         return true;
 
-    if (xSemaphoreTake(sdMutex_, webLockTimeout(sdMutex_, kListLockTimeout)) != pdTRUE)
+    if (xSemaphoreTake(sdMutex_, kListLockTimeout) != pdTRUE)
         return false;
 
     File root = SD.open("/");
@@ -333,7 +325,7 @@ SDLogger::ReadResult SDLogger::readTail(const String &fileName, String &outConte
     if (!initialized)
         return ReadResult::Busy;
 
-    MutexLock lock(sdMutex_, webLockTimeout(sdMutex_, kTailLockTimeout));
+    MutexLock lock(sdMutex_, kTailLockTimeout);
     if (!lock)
         return ReadResult::Busy;
 
@@ -387,7 +379,7 @@ SDLogger::ReadResult SDLogger::readGraphSeries(const String &fileName, size_t ta
     targetPoints = std::max<size_t>(targetPoints, 1);
     targetPoints = std::min(targetPoints, kMaxGraphTargetPoints);
 
-    MutexLock lock(sdMutex_, webLockTimeout(sdMutex_, kGraphLockTimeout));
+    MutexLock lock(sdMutex_, kGraphLockTimeout);
     if (!lock)
         return ReadResult::Busy;
 
@@ -461,17 +453,41 @@ SDLogger::ReadResult SDLogger::readGraphSeries(const String &fileName, size_t ta
     return ReadResult::Ok;
 }
 
-std::shared_ptr<MutexLock> SDLogger::beginDownload(const String &fileName, String &outPath)
+SDLogger::ReadResult SDLogger::openDownload(const String &fileName, std::shared_ptr<Download> &out)
 {
-    outPath = "";
+    out.reset();
 
-    if (!initialized)
-        return nullptr;
+    if (!initialized || !activeDownload_.expired())
+        return ReadResult::Busy;
 
-    auto lock = std::make_shared<MutexLock>(sdMutex_, webLockTimeout(sdMutex_, kDownloadLockTimeout));
-    if (!*lock)
-        return nullptr;
+    MutexLock lock(sdMutex_, kDownloadLockTimeout);
+    if (!lock)
+        return ReadResult::Busy;
 
-    outPath = "/" + fileName;
-    return lock;
+    File file = SD.open("/" + fileName, FILE_READ);
+    if (!file)
+        return ReadResult::NotFound;
+
+    out = std::make_shared<Download>(file);
+    activeDownload_ = out;
+    return ReadResult::Ok;
+}
+
+size_t SDLogger::Download::read(uint8_t *buf, size_t len)
+{
+    // One TCP event can bring several reads, each waiting for the lock.
+    esp_task_wdt_reset();
+    MutexLock lock(sdMutex_, kDownloadLockTimeout);
+    if (!lock)
+        return 0;
+    return file_.read(buf, len);
+}
+
+SDLogger::Download::~Download()
+{
+    // Closes even if the lock timed out: a leaked handle would use up one of
+    // the SD library's 5 open files, and closing a read-only one writes nothing.
+    esp_task_wdt_reset();
+    MutexLock lock(sdMutex_, kDownloadLockTimeout);
+    file_.close();
 }

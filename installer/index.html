@@ -46,7 +46,7 @@
   <ul>
     <li>Disconnect the battery and inverter cables from the board. Only USB may be connected.</li>
     <li>Plug the board into the computer and click the button.</li>
-    <li>Choose the new USB device in the list, then <b>Install BMS Bridge</b>. You don't need to tick "Erase device".</li>
+    <li>Choose the new USB device in the list, then <b>Install BMS Bridge</b>. Everything already on the board is erased.</li>
   </ul>
   <esp-web-install-button manifest="manifest.json">
     <button class="go" slot="activate">Install or update</button>
@@ -65,7 +65,13 @@
 <section class="stop">
   <h2>Stop: from here you need an expert</h2>
   <p>The battery can deliver enough current to start a fire. The next steps must be done by someone who knows battery systems, with the system switched off while wiring.</p>
-  <p>Never switch off the protection in the BMS. This board can only ask the inverter to slow down. It can't disconnect the battery.</p>
+  <p>What that person must know:</p>
+  <ul>
+    <li>Never switch off the protection in the BMS. This board can only ask the inverter to slow down. It can't disconnect the battery.</li>
+    <li>The board doesn't look at the temperature. The BMS itself must block charging below 0 °C.</li>
+    <li>The BMS must cut off charging at 3.65 V per cell. The board's voltage limits are chosen to stay below that.</li>
+    <li>The board's page has no login. Everyone in your WiFi can change the limits, so don't put it in a guest network.</li>
+  </ul>
 </section>
 
 <section>
@@ -99,10 +105,10 @@
     <tr><th>What you see</th><th>What to do</th></tr>
     <tr><td>The board isn't in the list</td><td>Try another USB cable first. If that doesn't help, close the list: the page then shows links to the USB driver.</td></tr>
     <tr><td>"Failed to initialize"</td><td>Hold the BOOT button on the board while you click Install.</td></tr>
-    <tr><td>The board is already installed, but only <b>Install</b> is offered, no WiFi and no update</td><td>It was still starting. Close the window, wait 10 seconds and click the button again.</td></tr>
+    <tr><td>The board is already installed, but only <b>Install</b> is offered, no WiFi and no update</td><td><b>Don't click Install:</b> that would erase your WiFi and limits. Close the window, wait 10 seconds and click the button again.</td></tr>
     <tr><td>WiFi doesn't connect</td><td>Check the password, and that the network is 2.4 GHz.</td></tr>
-    <tr><td>New router or new WiFi password</td><td>Plug the board into the computer, click the button above and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept.</td></tr>
-    <tr><td>The board's page doesn't open</td><td>Plug the board in, click the button above and choose <b>Visit Device</b>.</td></tr>
+    <tr><td>New router or new WiFi password</td><td>Disconnect the board as described under "Updating later". Then plug it into the computer, click the button above and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept.</td></tr>
+    <tr><td>The board's page doesn't open</td><td>Your router may have given it a new address. Look for "BMS-Bridge" in the router's device list. Or disconnect the board as described under "Updating later", plug it into the computer, click the button above and choose <b>Visit Device</b>. If that isn't offered, close the window, wait 10 seconds and click the button again.</td></tr>
     <tr><td>Grey numbers and a red banner</td><td>The banner says what is missing. Check that cable.</td></tr>
     <tr><td>The battery doesn't charge or discharge</td><td>Check that both limits in step 4 are above 0 A.</td></tr>
   </table></div>
@@ -111,6 +117,7 @@
 <section>
   <h2>Updating later</h2>
   <p>While the board is on USB or restarting, the inverter gets no messages from it. So switch the inverter off first and disconnect the battery and inverter cables from the board. Then click the button in step 1 and choose <b>Update BMS Bridge</b>. WiFi and limits are kept.</p>
+  <p>Afterwards reconnect the cables as before and switch the inverter back on last. Check that the board's page shows no red banner.</p>
 </section>
 
 <footer>

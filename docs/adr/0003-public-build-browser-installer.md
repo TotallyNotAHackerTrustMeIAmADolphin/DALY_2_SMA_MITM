@@ -26,7 +26,9 @@ same code. Only these differ:
 
 **0 A until configured.** We know nothing about the pack a public image ends
 up on, so it allows nothing until someone enters the limits. Trickle and limp
-current are capped at them (#140), so 0 A really is 0 A.
+current are capped at them (#140), so 0 A really is 0 A. The settings have
+their own NVS namespace (`bms-public`), and a first install erases the board,
+so one that ran an own build before doesn't start with that pack's limits.
 
 **WiFi over USB, in the installer.** The page (`installer/index.html`) uses
 [ESP Web Tools](https://esphome.github.io/esp-web-tools/), which flashes over
@@ -35,7 +37,10 @@ side is `include/ImprovSerial.h` (pure, tested) with `src/WifiSetup.cpp` as
 the adapter. The alternative, a setup access point with its own web page,
 needs more code, a second network to join, and an open network in the house
 whenever the WiFi is down. Credentials are saved only after they worked, and
-a failed attempt returns to the saved network.
+a failed attempt returns to the saved network. A separate task answers the
+installer from the first moment of `setup()`: opening the port can reset the
+board, and after 1.5 s without an answer the installer offers only a full
+install, which erases.
 
 **No OTA in the public build.** `ArduinoOTA` has no password here, and nobody
 at the other end needs it. A USB-flashed image isn't subject to rollback.

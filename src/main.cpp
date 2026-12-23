@@ -503,8 +503,8 @@ void setupNetwork()
   WiFi.onEvent(wifiEventHandler);
 
 #ifdef BRIDGE_PUBLIC_BUILD
-  // No waiting: loop() must be free to answer the installer, and WiFi and
-  // NTP come up in the background whenever a network is known.
+  // No waiting: WiFi and NTP come up in the background whenever a network
+  // is known, and on a new board there is none.
   WiFi.setHostname(kHostname);
   WifiSetup::begin(netLogLine);
   configTzTime(kTimeZone, "pool.ntp.org", "ptbtime1.ptb.de");
@@ -645,6 +645,9 @@ void setup()
 {
   Serial.begin(115200);
   Serial.println("\nStarting LilyGO T-CAN485 BMS Bridge...");
+#ifdef BRIDGE_PUBLIC_BUILD
+  WifiSetup::startTask();
+#endif
 
   // Set the time zone before anything can log a timestamp: the ESP32 RTC
   // keeps its time across a software/panic reset, so time(nullptr) can
@@ -709,9 +712,7 @@ void setup()
 
 void loop()
 {
-#ifdef BRIDGE_PUBLIC_BUILD
-  WifiSetup::poll();
-#else
+#ifndef BRIDGE_PUBLIC_BUILD
   ArduinoOTA.handle();
 #endif
   drainWifiEvents();

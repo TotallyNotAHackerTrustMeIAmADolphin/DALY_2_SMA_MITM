@@ -1,6 +1,7 @@
 #ifdef BRIDGE_PUBLIC_BUILD
 #include "WifiSetup.h"
 #include <Arduino.h>
+#include <atomic>
 #include <Preferences.h>
 #include <WiFi.h>
 #include "ImprovSerial.h"
@@ -9,6 +10,14 @@ namespace
 {
     constexpr const char *kNvsNamespace = "bms-wifi";
     LogSink logSink = nullptr;
+    // Set by begin() once WiFi is initialised. Until then the task may only
+    // report "not connected"; anything touching WiFi waits.
+    std::atomic<bool> wifiReady{false};
+    void waitForWifi()
+    {
+        while (!wifiReady.load(std::memory_order_acquire))
+            vTaskDelay(pdMS_TO_TICKS(10));
+    }
 
     class ArduinoPort final : public ImprovSerial::Port
     {
@@ -16,12 +25,23 @@ namespace
         // One write per packet: HardwareSerial locks per call, so a log
         // line from another task can't land inside it.
         void write(const uint8_t *data, size_t len) override { Serial.write(data, len); }
-        bool connected() override { return WiFi.status() == WL_CONNECTED; }
+        bool connected() override
+        {
+            // The name too: a late "got IP" of the previous network must not
+            // pass for the new one working.
+            return wifiReady.load(std::memory_order_acquire) && WiFi.status() == WL_CONNECTED &&
+                   WiFi.SSID() == ssid_;
+        }
         void connect(const char *ssid, const char *password) override
         {
+            strlcpy(ssid_, ssid, sizeof(ssid_));
             WiFi.begin(ssid, password[0] ? password : nullptr);
         }
-        void disconnect() override { WiFi.disconnect(); }
+        void disconnect() override
+        {
+            waitForWifi();
+            WiFi.disconnect();
+        }
         void save(const char *ssid, const char *password) override
         {
             Preferences prefs;
@@ -49,7 +69,11 @@ namespace
         {
             snprintf(buf, len, "http://%s/", WiFi.localIP().toString().c_str());
         }
-        void startScan() override { WiFi.scanNetworks(true); }
+        void startScan() override
+        {
+            waitForWifi();
+            WiFi.scanNetworks(true);
+        }
         int scanCount() override
         {
             int n = WiFi.scanComplete();
@@ -62,10 +86,30 @@ namespace
             secured = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
         }
         void endScan() override { WiFi.scanDelete(); }
+
+    private:
+        char ssid_[ImprovSerial::kMaxSsid + 1] = {}; // the network we asked for
     };
 
     ArduinoPort port;
-    ImprovSerial::Session session(port, BRIDGE_VERSION);
+
+    void setupTask(void *)
+    {
+        static ImprovSerial::Session session(port, BRIDGE_VERSION);
+        while (true)
+        {
+            while (Serial.available() > 0)
+                session.receive((uint8_t)Serial.read(), millis());
+            session.poll(millis());
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+    }
+}
+
+void WifiSetup::startTask()
+{
+    // Same core and priority as loop(), below canTask.
+    xTaskCreatePinnedToCore(setupTask, "WiFi_Setup", 6144, NULL, 1, NULL, 1);
 }
 
 void WifiSetup::begin(LogSink log)
@@ -75,12 +119,6 @@ void WifiSetup::begin(LogSink log)
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     port.connectSaved();
-}
-
-void WifiSetup::poll()
-{
-    while (Serial.available() > 0)
-        session.receive((uint8_t)Serial.read(), millis());
-    session.poll(millis());
+    wifiReady.store(true, std::memory_order_release); // from here on only the task uses port
 }
 #endif // BRIDGE_PUBLIC_BUILD

@@ -81,10 +81,10 @@ void WebDashboard::broadcastLog(const char *msg)
     _events.send(msg, "log", millis());
 }
 
-void WebDashboard::broadcastTelemetry(const DashboardData &data, const TelemetryJson::LinkStatus &link)
+void WebDashboard::broadcastTelemetry(const DashboardData &data, const TelemetryJson::LiveStatus &live)
 {
     char json[1024]; // TelemetryJson::format() needs ~500 B; see its own comment.
-    if (TelemetryJson::format(data, link, json, sizeof(json)))
+    if (TelemetryJson::format(data, live, json, sizeof(json)))
         _events.send(json, "data", millis());
 }
 

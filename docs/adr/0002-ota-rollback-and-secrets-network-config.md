@@ -25,8 +25,8 @@ minutes of uptime, that a check finds WiFi, the BMS link and the CAN link up
 (`include/RollbackConfirm.h`'s `decide()`) - a point-in-time check, not a
 continuity requirement: the links don't need to have been up for the whole
 2 minutes, only at the moment `loop()` happens to check past the deadline.
-"Up" means working now, not once since boot (#142): BMS data within
-`bmsTimeout`, and a CAN frame acknowledged by another node in the last 5 s.
+"Up" means working now, not once since boot (#142): BMS data no
+older than 15 s, and a CAN frame acknowledged by another node in the last 5 s.
 With the inverter off or disconnected, as on a bench, nothing acknowledges
 frames, so the image stays unconfirmed. That is accepted: an update that
 can't reach the inverter must not become permanent.

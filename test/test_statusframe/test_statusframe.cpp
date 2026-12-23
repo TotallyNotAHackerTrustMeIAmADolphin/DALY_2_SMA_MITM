@@ -9,7 +9,9 @@
 #include "StatusFrame.h"
 #include "GlideslopeFixture.h"
 
+using StatusFrame::applyUiAction;
 using StatusFrame::BmsLink;
+using StatusFrame::UiAction;
 using StatusFrame::ControlState;
 using StatusFrame::Decision;
 using StatusFrame::UiCommands;
@@ -336,13 +338,20 @@ static void test_manual_force_during_automatic(void)
     ok.minCellVoltage = cfg.cvMaintStop + 0.01f;
 
     TEST_ASSERT_TRUE(h.tick(low, freshLink(1000), 1000).values.maintenanceActive);
-    h.ui.manualMaintForce = false; // an explicit "off" changes nothing
-    TEST_ASSERT_TRUE(h.tick(low, freshLink(1250), 1250).values.maintenanceActive);
-    TEST_ASSERT_FALSE(h.tick(ok, freshLink(1500), 1500).values.maintenanceActive);
+    applyUiAction(h.ui, UiAction::ForceChargeOff); // must not switch it on
+    Decision d = h.tick(low, freshLink(1250), 1250);
+    TEST_ASSERT_TRUE(d.values.maintenanceActive);
+    TEST_ASSERT_TRUE(d.autoMaint);
+    d = h.tick(ok, freshLink(1500), 1500);
+    TEST_ASSERT_FALSE(d.values.maintenanceActive);
+    TEST_ASSERT_FALSE(d.autoMaint);
 
-    h.ui.manualMaintForce = true; // a manual one runs until switched off
-    TEST_ASSERT_TRUE(h.tick(ok, freshLink(1750), 1750).values.maintenanceActive);
-    h.ui.manualMaintForce = false;
+    applyUiAction(h.ui, UiAction::ForceChargeOn); // runs until switched off
+    applyUiAction(h.ui, UiAction::ForceChargeOn); // a double press changes nothing
+    d = h.tick(ok, freshLink(1750), 1750);
+    TEST_ASSERT_TRUE(d.values.maintenanceActive);
+    TEST_ASSERT_FALSE(d.autoMaint);
+    applyUiAction(h.ui, UiAction::ForceChargeOff);
     TEST_ASSERT_FALSE(h.tick(ok, freshLink(2000), 2000).values.maintenanceActive);
 }
 

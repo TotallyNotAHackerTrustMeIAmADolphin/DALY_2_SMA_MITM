@@ -122,31 +122,33 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
   // The button only controls the manual force charge. While just the
   // automatic one runs there is nothing it could stop, so it is disabled
   // and says why (#141).
-  let manualForce = false;
-  function showForce(active) {
+  let manualForce = false, autoForce = false;
+  function showForce() {
     const mb = document.getElementById('mbtn');
-    mb.disabled = active && !manualForce;
-    mb.textContent = manualForce ? 'STOP MANUAL FORCE CHARGE' : active ? 'AUTOMATIC FORCE CHARGE RUNNING' : 'TRIGGER FORCE CHARGE';
+    mb.disabled = autoForce && !manualForce;
+    mb.textContent = manualForce ? 'STOP MANUAL FORCE CHARGE' : autoForce ? 'AUTOMATIC FORCE CHARGE RUNNING' : 'TRIGGER FORCE CHARGE';
     mb.style.background = manualForce ? '#ff9800' : '#0277bd';
   }
   async function toggleForce() {
     const on = !manualForce;
     if (!await postAction('/forceCharge/' + (on ? 'on' : 'off'))) return;
     manualForce = on; // right away; the next data event confirms it
-    showForce(on);
+    showForce();
   }
 
   // Old values must never look live (#139). The bridge sends a data event
   // every few seconds even while the BMS is silent, so no event at all
-  // means the bridge itself is gone.
+  // means the bridge itself is unreachable.
   const OLD_AFTER_S = 15, OFFLINE_AFTER_S = 20;
-  let lastEventMs = Date.now(), fresh = true, ageS = 0, haveData = false;
+  let lastEventMs = Date.now(), ready = true, fresh = true, ageS = 0;
   function ago(s) { return s < 120 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min'; }
   function showStatus() {
     const quietS = (Date.now() - lastEventMs) / 1000;
     let msg = '';
-    if (quietS > OFFLINE_AFTER_S && (haveData || source.readyState !== EventSource.OPEN))
-      msg = 'No data from the bridge for ' + ago(quietS) + '. ' + (haveData ? 'The values below are old.' : 'It may be offline.');
+    if (quietS > OFFLINE_AFTER_S)
+      msg = 'No data from the bridge for ' + ago(quietS) + '. It may be offline, and any values below are old.';
+    else if (!ready)
+      msg = 'No complete BMS reading since the bridge started. Nothing is sent to the inverter yet, and any values below are old.';
     else if (!fresh)
       msg = 'BMS data lost: last complete reading ' + ago(ageS) + ' ago. Charge and discharge limits are 0 A. The other values below are old.';
     else if (ageS > OLD_AFTER_S)
@@ -181,8 +183,11 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
   var source = new EventSource('/events');
   source.addEventListener('data', function(e) {
     var obj = JSON.parse(e.data);
-    lastEventMs = Date.now(); haveData = true; fresh = !!obj.fresh; ageS = obj.ageS;
+    lastEventMs = Date.now(); ready = !!obj.ready; fresh = !!obj.fresh; ageS = obj.ageS;
+    manualForce = !!obj.manual; autoForce = !!obj.auto;
     showStatus();
+    showForce();
+    if (!ready) return; // zeros and placeholders, not readings
     document.getElementById('v').innerHTML = obj.v.toFixed(2) + " V";
     document.getElementById('reqI').innerHTML = obj.reqI.toFixed(1) + " A";
     // maxC/minC are the smoothed (~48s moving average) values. The raw
@@ -213,9 +218,6 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
     wEl.innerHTML = Math.abs(obj.w) >= 1000 ? (obj.w / 1000).toFixed(2) + " kW" : Math.round(obj.w) + " W";
     if (obj.w < -0.5) wEl.classList.add('negative-val');
     else wEl.classList.remove('negative-val');
-
-    manualForce = !!obj.manual;
-    showForce(!!obj.force);
 
     // Render 16 cells
     if(obj.cells && obj.cells.length > 0) {

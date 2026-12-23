@@ -136,7 +136,7 @@ void Diagnostics::logBootDiagnostics()
 
     if (otaState == ESP_OTA_IMG_PENDING_VERIFY)
     {
-        logTo(debugCb, "[DIAG] Image pending verification: OTA is refused until it is confirmed (needs >= %lu s uptime with WiFi up and BMS data); a reset before that boots the previous firmware.\n",
+        logTo(debugCb, "[DIAG] Image pending verification: OTA is refused until it is confirmed (needs >= %lu s uptime with WiFi, BMS and CAN up); a reset before that boots the previous firmware.\n",
               RollbackConfirm::kConfirmAfterMs / 1000);
     }
 

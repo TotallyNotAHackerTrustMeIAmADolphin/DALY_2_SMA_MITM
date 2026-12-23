@@ -39,8 +39,9 @@ public:
     // OTA rollback-confirmation safety net - see verifyRollbackLater()
     // below. Call from loop() on its 1s Interval. Confirms the image the
     // first time wifiUp, bmsUp and canUp are all true after
-    // kConfirmAfterMs of uptime, and otherwise logs a one-shot "not confirmed" warning the
-    // first time the image is still pending-verify after that deadline.
+    // kConfirmAfterMs of uptime, and otherwise logs a one-shot "not
+    // confirmed" warning the first time the image is still pending-verify
+    // after that deadline.
     static void confirmImageIfReady(bool wifiUp, bool bmsUp, bool canUp);
 
 private:
@@ -50,7 +51,7 @@ private:
 // Defers Arduino's default of marking every new OTA image valid at
 // startup, so Diagnostics::confirmImageIfReady() can require WiFi, fresh
 // BMS data and an acknowledged CAN frame first - a crash-looping build, or
-// one with a broken BMS or inverter link, then rolls back on the next reset. Overrides a weak symbol in
-// the Arduino core, so it must stay a free extern "C" function with this
-// exact name, not a Diagnostics member.
+// one with a broken BMS or inverter link, then rolls back on the next reset.
+// Overrides a weak symbol in the Arduino core, so it must stay a free
+// extern "C" function with this exact name, not a Diagnostics member.
 extern "C" bool verifyRollbackLater();

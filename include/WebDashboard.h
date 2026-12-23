@@ -1,19 +1,14 @@
 #pragma once
 #include <ESPAsyncWebServer.h>
 #include "DashboardData.h"
+#include "StatusFrame.h"
 #include "TelemetryJson.h"
 #include "LogSink.h"
 
 // The dashboard's buttons. main.cpp's handleUIAction() applies one under
 // dataMutex and returns whether it did (false = state busy), which the
-// route turns into a 200 or 503. On and off are separate actions, not a
-// toggle, so a stale page can't start what it meant to stop (#141).
-enum class UiAction
-{
-    ForceChargeOn,
-    ForceChargeOff,
-    ResetSma
-};
+// route turns into a 200 or 503.
+using StatusFrame::UiAction;
 using ActionCallback = bool (*)(UiAction);
 
 class WebDashboard
@@ -41,7 +36,7 @@ public:
     void broadcastLog(const char *msg);
 
     // Push telemetry data to the Web UI dashboard
-    void broadcastTelemetry(const DashboardData &data, const TelemetryJson::LinkStatus &link);
+    void broadcastTelemetry(const DashboardData &data, const TelemetryJson::LiveStatus &live);
 
 private:
     AsyncWebServer _server;

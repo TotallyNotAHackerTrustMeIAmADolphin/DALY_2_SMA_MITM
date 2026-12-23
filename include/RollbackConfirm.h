@@ -13,6 +13,10 @@ namespace RollbackConfirm
     // "not confirmed" warning can fire.
     constexpr unsigned long kConfirmAfterMs = 2UL * 60UL * 1000UL;
 
+    // How old the BMS data may be to count as "up". Fixed, not bmsTimeout:
+    // that can be set to 10 minutes, and one early read would then do (#142).
+    constexpr int kBmsMaxAgeS = 15;
+
     // Persistent between calls; owned by Diagnostics::confirmImageIfReady()
     // as a function-local `static`.
     struct State

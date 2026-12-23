@@ -52,7 +52,7 @@ struct DashboardData {
     float requestedCurrent = 0.0f;
     const char *smaChargeMode = "Unknown";
     bool forceCharge = false; // manual or automatic, like maintenanceActive
-    bool manualForce = false; // the dashboard button's own state (#141)
+    bool autoForce = false;   // the automatic one alone (#141)
     bool maintenanceActive = false;
     bool isResetting = false;
     bool gridPresent = false;

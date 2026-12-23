@@ -10,6 +10,7 @@
 #include "DashboardData.h"
 #include "CellSmoother.h"
 #include "ScalarSmoother.h"
+#include "RollbackConfirm.h"
 #include "StatusFrame.h"
 #include "BmsEvents.h"
 #include "DalyRS485.h"
@@ -131,12 +132,12 @@ void netLog(const char *format, ...)
 void netLogLine(const char *line) { netLog("%s", line); }
 
 // SSE telemetry push, serialized with netLog's network sinks (netOutMutex).
-void pushTelemetry(const DashboardData &data, const TelemetryJson::LinkStatus &link)
+void pushTelemetry(const DashboardData &data, const TelemetryJson::LiveStatus &live)
 {
   if (!netReady)
     return;
   if (MutexLock lock{netOutMutex, kNetOutLockTimeout})
-    webUI.broadcastTelemetry(data, link);
+    webUI.broadcastTelemetry(data, live);
 }
 
 // --- UI EVENT HANDLER ---
@@ -148,20 +149,7 @@ bool handleUIAction(UiAction action)
   if (MutexLock lock{dataMutex, kUiLockTimeout})
   {
     applied = true;
-    switch (action)
-    {
-    case UiAction::ForceChargeOn:
-    case UiAction::ForceChargeOff:
-      uiCommands.manualMaintForce = action == UiAction::ForceChargeOn;
-      break;
-    case UiAction::ResetSma:
-      // 0 = "not armed yet": canTask starts the hold from the first status
-      // frame it actually sends with the reset (DVL 0), so a request made
-      // while the BMS is still silent isn't consumed by the wait.
-      uiCommands.resetHoldStartMs = 0;
-      uiCommands.resetRequested = true;
-      break;
-    }
+    StatusFrame::applyUiAction(uiCommands, action);
   }
 
   const char *name = action == UiAction::ResetSma ? "Cluster reset" : "Manual Force Charge";
@@ -272,28 +260,28 @@ static void pollCells(BmsPollState &st)
   }
 }
 
-// Dashboard push, once per cycle even when the reads failed, so the page
-// sees the limits drop to 0 A and how old the values are (#139). Nothing
-// until the first cell read: the page shows "Waiting for BMS data" then.
+// Dashboard push, once per cycle even when the reads failed or none ever
+// worked, so the page sees the limits drop to 0 A and how old the values
+// are, and can tell a silent BMS from a dead bridge (#139).
 static void pushLiveData()
 {
   DashboardData copy;
-  TelemetryJson::LinkStatus link;
+  TelemetryJson::LiveStatus live;
   if (MutexLock lock{dataMutex, kBmsStoreLockTimeout})
   {
-    if (!bmsLink.haveCellData)
-      return;
     copy = currentData;
     uint32_t now = millis();
-    link.fresh = bmsLink.fresh(now, cfg.bmsTimeout);
-    link.ageS = bmsLink.ageMs(now) / 1000;
+    live.ready = bmsLink.ready();
+    live.fresh = bmsLink.fresh(now, cfg.bmsTimeout);
+    live.ageS = bmsLink.ageMs(now) / 1000;
+    live.manualForce = uiCommands.manualMaintForce;
     // canTask may be a tick behind; decide() gives 0 A for stale data.
-    if (!link.fresh)
+    if (!live.fresh)
       copy.requestedCurrent = 0.0f;
   }
   else
     return;
-  pushTelemetry(copy, link); // outside the lock
+  pushTelemetry(copy, live); // outside the lock
 }
 
 // The BMS's own hardware protection state. Edge-triggered logging only, so
@@ -538,12 +526,12 @@ static void applyDecision(const StatusFrame::Decision &dec)
   // didn't touch them).
   uiCommands.resetRequested = dec.values.isResetting;
   uiCommands.resetHoldStartMs = dec.resetHoldStartMs;
-  currentData.manualForce = uiCommands.manualMaintForce;
 
   if (dec.sendFrames)
   {
     currentData.maintenanceActive = dec.values.maintenanceActive;
     currentData.forceCharge = dec.values.maintenanceActive;
+    currentData.autoForce = dec.autoMaint;
     currentData.isResetting = dec.values.isResetting;
     currentData.derateFactor = dec.derateFactor;
     currentData.requestedCurrent = dec.values.ccl / 10.0f;
@@ -724,7 +712,7 @@ void loop()
     if (MutexLock lock{dataMutex, kLoopLockTimeout})
     {
       uint32_t now = millis(); // under the lock, so no stamp is newer
-      bmsUp = bmsLink.fresh(now, cfg.bmsTimeout);
+      bmsUp = bmsLink.fresh(now, RollbackConfirm::kBmsMaxAgeS);
       canUp = canLink.up(now);
     }
     Diagnostics::confirmImageIfReady(wifiUp, bmsUp, canUp);

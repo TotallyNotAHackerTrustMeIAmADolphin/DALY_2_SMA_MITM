@@ -8,14 +8,16 @@
 void setUp(void) {}
 void tearDown(void) {}
 
-static TelemetryJson::LinkStatus link(bool fresh, uint32_t ageS)
+static TelemetryJson::LiveStatus live(bool fresh, uint32_t ageS, bool manual)
 {
-    TelemetryJson::LinkStatus l;
+    TelemetryJson::LiveStatus l;
+    l.ready = true;
+    l.manualForce = manual;
     l.fresh = fresh;
     l.ageS = ageS;
     return l;
 }
-static const TelemetryJson::LinkStatus kLink = link(true, 1);
+static const TelemetryJson::LiveStatus kLive = live(true, 1, false);
 
 static DashboardData sample()
 {
@@ -31,6 +33,7 @@ static DashboardData sample()
     d.packSOC = 87.5f;
     d.smaChargeMode = "Bulk";
     d.forceCharge = true;
+    d.autoForce = true;
     d.maintenanceActive = false;
     d.isResetting = false;
     d.cellSpreadMv = 45;
@@ -47,11 +50,11 @@ static void test_output_exactly(void)
 {
     DashboardData d = sample();
     char buf[1024];
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
     TEST_ASSERT_EQUAL_STRING(
         "{\"v\":52.34,\"cv\":3.271,\"minC\":3.201,\"maxC\":3.350,\"minCellRaw\":3.195,\"maxCellRaw\":3.360,"
-        "\"i\":12.5,\"reqI\":250.0,\"soc\":87.5,\"smam\":\"Bulk\",\"maint\":0,\"force\":1,\"manual\":0,\"isR\":0,"
-        "\"fresh\":1,\"ageS\":1,\"spreadMv\":45,\"derate\":0.85,\"w\":654,\"cells\":[3.201,3.210,3.215,3.220,3.225,3.230,3.235,3.240,"
+        "\"i\":12.5,\"reqI\":250.0,\"soc\":87.5,\"smam\":\"Bulk\",\"maint\":0,\"force\":1,\"manual\":0,\"auto\":1,\"isR\":0,"
+        "\"ready\":1,\"fresh\":1,\"ageS\":1,\"spreadMv\":45,\"derate\":0.85,\"w\":654,\"cells\":[3.201,3.210,3.215,3.220,3.225,3.230,3.235,3.240,"
         "3.245,3.250,3.255,3.260,3.265,3.270,3.275,3.350]}",
         buf);
 }
@@ -64,11 +67,11 @@ static void test_power_is_voltage_times_current_signed(void)
 
     d.packVoltage = 52.0f;
     d.packCurrent = -20.0f; // discharging
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"w\":-1040,"));
 
     d.packCurrent = 0.0f;
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"w\":0,"));
 }
 
@@ -76,10 +79,10 @@ static void test_power_is_voltage_times_current_signed(void)
 static void test_link_status_and_manual_force(void)
 {
     DashboardData d = sample();
-    d.manualForce = true;
+    d.autoForce = false;
     char buf[1024];
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, link(false, 75), buf, sizeof(buf)));
-    TEST_ASSERT_NOT_NULL(strstr(buf, "\"force\":1,\"manual\":1,"));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, live(false, 75, true), buf, sizeof(buf)));
+    TEST_ASSERT_NOT_NULL(strstr(buf, "\"manual\":1,\"auto\":0,"));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"fresh\":0,\"ageS\":75,"));
 }
 
@@ -88,7 +91,7 @@ static void test_empty_cells_array(void)
     DashboardData d = sample();
     d.cellVoltages.clear();
     char buf[1024];
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
     TEST_ASSERT_NOT_NULL(strstr(buf, "\"cells\":[]}"));
 }
 
@@ -101,7 +104,7 @@ static void test_cell_loop_caps_at_kPackCells(void)
         d.cellVoltages.push_back(9.999f); // 20 cells total
 
     char buf[1024];
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
     TEST_ASSERT_NULL(strstr(buf, "9.999")); // the 17th+ cells never appear
 
     const char *marker = "\"cells\":[";
@@ -128,7 +131,7 @@ static void test_worst_case_16_cells_fits_and_is_well_formed(void)
         d.cellVoltages.push_back(-9999.999f);
 
     char buf[1024];
-    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_TRUE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
 
     size_t len = strlen(buf);
     TEST_ASSERT_TRUE(len > 0);
@@ -143,7 +146,7 @@ static void test_undersized_buffer_fails_cleanly(void)
 {
     DashboardData d = sample();
     char buf[8];
-    TEST_ASSERT_FALSE(TelemetryJson::format(d, kLink, buf, sizeof(buf)));
+    TEST_ASSERT_FALSE(TelemetryJson::format(d, kLive, buf, sizeof(buf)));
 }
 
 int main(int, char **)

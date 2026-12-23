@@ -138,7 +138,7 @@ cells, cables and fuses are rated for.
 pio run -t upload    # over WiFi, to the address in secrets.h
 ```
 
-Two minutes after starting, new firmware is confirmed once WiFi is up, BMS data is fresh
+Two minutes after starting, new firmware is confirmed once WiFi is up, the BMS is answering
 and something on the CAN bus has acknowledged a message. A reset before that boots the
 previous version. Wait for `[SYS] Firmware confirmed` in the log before you update again.
 
@@ -189,7 +189,7 @@ allowed in that direction, whatever Trickle Amps and Limp Amps say.
 - **A silent bridge doesn't send 0 A.** If it loses power, crashes or loses the CAN bus,
   it sends nothing. Check what your inverter does when BMS messages stop.
 - **Grey numbers are old numbers.** If the BMS or the bridge goes quiet, the dashboard
-  turns grey and a red banner says why.
+  turns grey after 15 to 20 seconds and a red banner says why.
 - **There is no temperature protection here.** The bridge reads no sensor and always
   reports 22 °C to the inverter. Charging LiFePO4 below 0 °C damages it, so the BMS
   must block that.

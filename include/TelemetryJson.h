@@ -9,26 +9,28 @@
 // their CSV column (e.g. "i" is one decimal here, two in the CSV's PackI).
 namespace TelemetryJson
 {
-    // How old the values are, so the page can say so (#139). Not part of
-    // DashboardData: it is only true at the moment of the push.
-    struct LinkStatus
+    // State taken at the moment of the push, so not part of DashboardData:
+    // how old the values are (#139) and the force-charge button (#141).
+    struct LiveStatus
     {
+        bool ready = false; // false = no complete BMS read since boot, no CAN frames yet
         bool fresh = false; // false = both current limits are at 0 A
-        uint32_t ageS = 0;  // since the last complete BMS read
+        uint32_t ageS = 0;  // since the last complete BMS read; means nothing until ready
+        bool manualForce = false;
     };
 
     // Returns false if it doesn't fit (buf is left however far append() got).
-    inline bool format(const DashboardData &d, const LinkStatus &link, char *buf, size_t len)
+    inline bool format(const DashboardData &d, const LiveStatus &live, char *buf, size_t len)
     {
         BoundedWriter w(buf, len);
         w.append("{\"v\":%.2f,\"cv\":%.3f,\"minC\":%.3f,\"maxC\":%.3f,\"minCellRaw\":%.3f,\"maxCellRaw\":%.3f,"
-                  "\"i\":%.1f,\"reqI\":%.1f,\"soc\":%.1f,\"smam\":\"%s\",\"maint\":%d,\"force\":%d,\"manual\":%d,\"isR\":%d,"
-                  "\"fresh\":%d,\"ageS\":%lu,"
+                  "\"i\":%.1f,\"reqI\":%.1f,\"soc\":%.1f,\"smam\":\"%s\",\"maint\":%d,\"force\":%d,\"manual\":%d,\"auto\":%d,\"isR\":%d,"
+                  "\"ready\":%d,\"fresh\":%d,\"ageS\":%lu,"
                   "\"spreadMv\":%u,\"derate\":%.2f,\"w\":%.0f,\"cells\":[",
                   d.packVoltage, d.avgCellVoltage, d.minCellVoltage, d.maxCellVoltage,
                   d.minCellVoltageRaw, d.maxCellVoltageRaw, d.packCurrent, d.requestedCurrent, d.packSOC,
-                  d.smaChargeMode, (int)d.maintenanceActive, (int)d.forceCharge, (int)d.manualForce, (int)d.isResetting,
-                  (int)link.fresh, (unsigned long)link.ageS,
+                  d.smaChargeMode, (int)d.maintenanceActive, (int)d.forceCharge, (int)live.manualForce, (int)d.autoForce, (int)d.isResetting,
+                  (int)live.ready, (int)live.fresh, (unsigned long)live.ageS,
                   (unsigned)d.cellSpreadMv, d.derateFactor, d.packVoltage * d.packCurrent);
 
         size_t n = d.cellVoltages.size();

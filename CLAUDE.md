@@ -146,8 +146,8 @@ lock-free exception.
 - **OTA rollback:** see `docs/adr/0002-...md`. While pending, a second OTA
   is refused - wait for `[SYS] Firmware confirmed ...`, or reboot to roll
   back. Confirmation needs WiFi, fresh BMS data and a recently acknowledged
-  CAN frame, so the inverter must be on (#142). Only works if the bootloader was USB-flashed from a
-  rollback-enabled core.
+  CAN frame, so the inverter must be on (#142). Only works if the
+  bootloader was USB-flashed from a rollback-enabled core.
 - **Health:** every 10 min, `logHealth()` samples heap, per-task stack
   (`loop`/`BMS_Task`/`CAN_Task`/`SD_LogTask`/`async_tcp`/`arduino_events`),
   SD drop/failure counters, WiFi RSSI — logs only when `HealthLog::decide()`

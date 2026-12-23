@@ -66,6 +66,35 @@ namespace StatusFrame
         uint32_t resetHoldStartMs = 0;
     };
 
+    // On and off are separate actions, not a toggle, so a stale page can't
+    // start what it meant to stop (#141).
+    enum class UiAction
+    {
+        ForceChargeOn,
+        ForceChargeOff,
+        ResetSma
+    };
+
+    inline void applyUiAction(UiCommands &ui, UiAction action)
+    {
+        switch (action)
+        {
+        case UiAction::ForceChargeOn:
+            ui.manualMaintForce = true;
+            break;
+        case UiAction::ForceChargeOff:
+            ui.manualMaintForce = false;
+            break;
+        case UiAction::ResetSma:
+            // 0 = "not armed yet": the hold starts with the first status
+            // frame actually sent with the reset (DVL 0), so a request made
+            // while the BMS is still silent isn't consumed by the wait.
+            ui.resetHoldStartMs = 0;
+            ui.resetRequested = true;
+            break;
+        }
+    }
+
     // Persistent between ticks; owned by canTask as a local. The reset hold
     // itself is NOT here - handleUIAction() (a different task) writes
     // UiCommands directly, under the same dataMutex; decide() only
@@ -96,6 +125,7 @@ namespace StatusFrame
         SMAFrames::SMATxData values;
         float derateFactor = 1.0f;
         bool fresh = false;
+        bool autoMaint = false; // the automatic half of maintenanceActive
 
         // canTask writes this back to UiCommands under dataMutex, whether
         // or not sendFrames is true (a no-op copy-back when it's false).
@@ -262,6 +292,7 @@ namespace StatusFrame
         d.values = detail::buildValues(cfg, data, fresh, maintenanceActive, isResetting);
         d.derateFactor = derateFactor;
         d.fresh = fresh;
+        d.autoMaint = st.autoMaint;
         d.resetHoldStartMs = resetHoldStartMs;
 
         if (!st.framesEnabled)

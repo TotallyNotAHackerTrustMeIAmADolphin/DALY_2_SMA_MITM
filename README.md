@@ -156,7 +156,8 @@ is a separate public build for this, installed from a web page:
 - It works in Chrome or Edge on a computer, with the board plugged in over USB.
 - WiFi is set up on the same page. No IP address needed, the board is at
   `http://bms-bridge.local`.
-- Both current limits start at **0 A** until someone enters the right ones for that pack.
+- On a new board, both current limits start at **0 A** until someone enters the right ones
+  for that pack. A board that already runs your own build keeps its limits.
 - Updates use the same page and keep all settings.
 
 To publish the page, turn on GitHub Pages once (*Settings → Pages → Source: GitHub

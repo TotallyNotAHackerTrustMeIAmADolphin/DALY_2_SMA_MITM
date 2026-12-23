@@ -11,8 +11,8 @@
 // Background SD-card logger for BMS/SMA telemetry and system events.
 // Writes happen on a single dedicated FreeRTOS task, fed by a queue, so
 // callers on either core never block on (or contend for) the SPI/SD bus.
-// Reads go straight to SD under the same lock, so they can't interleave
-// with the writer's file access.
+// Reads go straight to SD under the same lock, one batch at a time: the writer
+// can append between two batches of one read, never during one.
 class SDLogger
 {
 public:

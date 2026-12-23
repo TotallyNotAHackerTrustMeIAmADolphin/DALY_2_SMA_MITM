@@ -79,6 +79,9 @@ namespace
         uint32_t left = limitBytes;
         while (true)
         {
+            // Before the lock, not after: opening the file may already have used
+            // up part of async_tcp's 5 s watchdog.
+            esp_task_wdt_reset();
             {
                 MutexLock lock(mutex, timeout);
                 if (!lock)
@@ -101,7 +104,6 @@ namespace
                     return true;
                 }
             }
-            esp_task_wdt_reset();
             vTaskDelay(1);
         }
     }

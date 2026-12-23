@@ -57,8 +57,8 @@ static void test_ccl_maintenance_clamped_to_smaller_maint_amps_at_gate(void)
 
 static void test_ccl_maintenance_below_gate_unchanged(void)
 {
-    // Below both the cutoff and the gate: maintAmps still passes through
-    // unclamped, same as test_ccl_maintenance_caps_at_maint_amps.
+    // Below both the cutoff and the gate: maintAmps is under the normal limit,
+    // so it applies as is, same as test_ccl_maintenance_caps_at_maint_amps.
     TEST_ASSERT_EQUAL(200, calculateCCL(cfg, 3.0f, 3.39f, 0, true, true));
 }
 

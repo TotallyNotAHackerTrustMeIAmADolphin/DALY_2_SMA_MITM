@@ -183,8 +183,8 @@ bool WebDashboard::findLogFile(AsyncWebServerRequest *request, String &outName, 
 
 namespace
 {
-    // ReadResult -> status code, once, for both /api/logs/content and
-    // /api/logs/graph. tooLargeBody differs per route (different caps).
+    // ReadResult -> status code, once, for /api/logs/content, /graph and
+    // /download. tooLargeBody differs per route (different caps).
     void sendReadFailure(AsyncWebServerRequest *request, SDLogger::ReadResult r, const char *tooLargeBody)
     {
         switch (r)

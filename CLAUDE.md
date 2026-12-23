@@ -124,7 +124,7 @@ lock-free exception.
 - `DashboardData.h` — live telemetry for the web UI/CAN TX plus Daly MOSFET/alarm fields, Arduino-free
 - `TelemetrySchema.h` — ordered CSV column table — `test_telemetryschema/`
 - `TelemetryJson.h` — SSE JSON via `BoundedWriter`, capped at `kPackCells` — `test_telemetryjson/`
-- `SDLogger.cpp` — SD writer task; access via `sdMutex_`, never held across an async response (a download locks per chunk, #135); decimation in `CsvDecimation.h`
+- `SDLogger.cpp` — SD writer task; access via `sdMutex_`, never held for a whole file (downloads, graph and tail reads lock per chunk/batch, #135); decimation in `CsvDecimation.h`
 - `WebDashboard.cpp` — `ESPAsyncWebServer` routes, SSE, `/toggleMaint`/`/resetSMA`, `/api/logs/*` (guarded by `findLogFile()`); `saveConfig()` uses `ConfigForm`/`ConfigStore`
 - `Diagnostics.cpp` — boot diagnostics, health log, OTA rollback, coredump routes (below)
 - `pin_config.h` — LilyGO T-CAN485 pin map (`5V_EN` driven high for RS485/CAN)

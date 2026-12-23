@@ -40,7 +40,7 @@
     <li>Battery: <b>16 LiFePO4 cells in series</b> with a <b>Daly Smart BMS</b> that has RS485</li>
     <li>Inverter: <b>SMA Sunny Island</b></li>
   </ul>
-  <p>Anything different? Stop here and ask first.</p>
+  <p>It isn't made for anything else.</p>
 </section>
 
 <h1 class="part" id="running">Update a running board</h1>
@@ -71,7 +71,7 @@
 </section>
 <section class="stop">
   <h2>3. Check the limits before you reconnect anything</h2>
-  <p>Open <b>Configuration</b> on the board's page and compare <b>every</b> value with your screenshots. If one is different, enter the old value and save. If the board refuses a value or you aren't sure, stop here and ask.</p>
+  <p>Open <b>Configuration</b> on the board's page and compare <b>every</b> value with your screenshots. If one is different, enter the old value and save. If the board refuses a value, don't reconnect it yet and ask me.</p>
 </section>
 <section>
   <h2>4. Reconnect</h2>
@@ -80,7 +80,7 @@
     <li>Open the board's page. After a few seconds you should see 16 cell voltages and no red banner.</li>
     <li>Switch the inverter on and watch it for a while. It should charge and discharge as before.</li>
   </ol>
-  <p>Something wrong? Switch the inverter off and ask.</p>
+  <p>Not as before? Switch the inverter off and send me a screenshot of the board's page.</p>
 </section>
 
 <h1 class="part" id="new">Set up a new board</h1>
@@ -106,14 +106,12 @@
 </section>
 
 <section class="stop">
-  <h2>Stop: from here you need an expert</h2>
-  <p>The battery can deliver enough current to start a fire. The next steps must be done by someone who knows battery systems, with the system switched off while wiring.</p>
-  <p>What that person must know:</p>
+  <h2>What the board does and doesn't do</h2>
   <ul>
-    <li>Never switch off the protection in the BMS. This board can only ask the inverter to slow down. It can't disconnect the battery.</li>
-    <li>The board doesn't look at the temperature. The BMS itself must block charging below 0 °C.</li>
-    <li>The BMS must cut off charging at 3.65 V per cell. The board's voltage limits are chosen to stay below that.</li>
-    <li>The board's page has no login. Everyone in your WiFi can change the limits, so don't put it in a guest network.</li>
+    <li>It only tells the inverter how much current is allowed. It can't disconnect the battery, so leave all protections in the BMS switched on.</li>
+    <li>It ignores the temperature. The BMS itself must block charging below 0 °C.</li>
+    <li>Its voltage limits assume that the BMS cuts off charging at 3.65 V per cell.</li>
+    <li>Its page has no login. Everyone in your WiFi can change the limits, so don't put it in a guest network.</li>
   </ul>
 </section>
 
@@ -122,13 +120,13 @@
   <ul>
     <li>Connect only the BMS: RS485 <b>A</b>, <b>B</b> and <b>GND</b> to the same names on the Daly.</li>
     <li>Power the board and open its page. After a few seconds you should see 16 cell voltages.</li>
-    <li>Compare some of them with a multimeter.</li>
+    <li>Check them against a multimeter once.</li>
   </ul>
 </section>
 
 <section>
   <h2>4. Enter your limits</h2>
-  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Stay well below what your cells, cables, fuses and BMS can take, and start low.</p>
+  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Trickle and limp current never go above them.</p>
 </section>
 
 <section>

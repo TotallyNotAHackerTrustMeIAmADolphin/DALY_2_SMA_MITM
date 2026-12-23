@@ -4,8 +4,8 @@
 Accepted.
 
 ## Context
-The firmware should also run at people who don't have PlatformIO, can't edit
-a header and don't know what an IP address is. ADR 0002 compiles the WiFi
+The firmware should also run at people who don't have PlatformIO and don't
+know this code. ADR 0002 compiles the WiFi
 credentials and a static IP into the image. Such an image can't be handed to
 anyone: it contains the owner's password in readable form and fits one
 network only. The default current limits (250/500 A) also fit one pack only.
@@ -29,11 +29,11 @@ up on, so it allows nothing until someone enters the limits. Trickle and limp
 current are capped at them (#140), so 0 A really is 0 A.
 
 **Limits already on the board are kept.** The main use is updating a board
-that already runs in its system with an own build, by someone who can't
-judge the limits. Both builds use the same NVS namespace, and the installer
-asks before erasing, with "no" as the default. The price: a board moved over
-from another system keeps that pack's limits unless "Erase device" is ticked,
-which the page asks for. A limit that was never saved was running on the own
+that already runs in its system with an own build, by an owner who knows the
+battery but not this firmware. Both builds use the same NVS namespace, and
+the installer asks before erasing, with "no" as the default. The price: a
+board moved over from another system keeps that pack's limits unless "Erase
+device" is ticked, which the page asks for. A limit that was never saved was running on the own
 build's 250/500 A default and becomes 0 A, so the page has the user compare
 all values with a screenshot taken before.
 

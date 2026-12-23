@@ -47,9 +47,9 @@
 <section>
   <h2>1. Before you start</h2>
   <ol>
-    <li>Open the board's page, go to <b>Configuration</b> and take screenshots of <b>all</b> values. You need them at the end.</li>
+    <li>Open the board's page, go to <b>Configuration</b> and take screenshots of <b>all</b> values. You need them at the end. If the page doesn't open, ask me before you change anything.</li>
     <li>Take a photo of the cables on the board.</li>
-    <li>Switch the inverter off. You have no battery power until you are finished.</li>
+    <li>Switch the inverter off. You have no battery power until you are finished. Your router and computer need power from somewhere else if the inverter supplies them.</li>
     <li>Disconnect the battery (RS485) and inverter (CAN) cables and the power supply from the board.</li>
   </ol>
 </section>
@@ -72,13 +72,14 @@
 <section class="stop">
   <h2>3. Check the limits before you reconnect anything</h2>
   <p>Open <b>Configuration</b> on the board's page and compare <b>every</b> value with your screenshots. If one is different, enter the old value and save. If the board refuses a value, don't reconnect it yet and ask me.</p>
+  <p>Rows that aren't in your screenshots are new, leave them as they are. A red banner about missing battery data is normal until you reconnect the BMS.</p>
 </section>
 <section>
   <h2>4. Reconnect</h2>
   <ol>
     <li>Unplug USB. Reconnect the cables exactly as in your photo, then the power supply.</li>
     <li>Open the board's page. After a few seconds you should see 16 cell voltages and no red banner.</li>
-    <li>Switch the inverter on and watch it for a while. It should charge and discharge as before.</li>
+    <li>Switch the inverter on and watch it for a while. It should charge and discharge as before. If the cells are uneven by more than 60 mV, it now allows less current than an older version did.</li>
   </ol>
   <p>Not as before? Switch the inverter off and send me a screenshot of the board's page.</p>
 </section>
@@ -90,6 +91,7 @@
     <li>Disconnect the battery and inverter cables from the board. Only USB may be connected.</li>
     <li>Plug the board into the computer and click the button.</li>
     <li>Choose the new USB device in the list, then <b>Install BMS Bridge</b>. Tick <b>Erase device</b>, so that no limits from another battery stay on it.</li>
+    <li>No <b>Install</b> in the window? Then this program is already on the board. Click <b>Update BMS Bridge</b> if it's there, then <b>Erase User Data</b>.</li>
   </ul>
   <esp-web-install-button manifest="manifest.json">
     <button class="go" slot="activate">Install on a new board</button>
@@ -126,7 +128,7 @@
 
 <section>
   <h2>4. Enter your limits</h2>
-  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Trickle and limp current never go above them.</p>
+  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Trickle and limp current never go above them. If they aren't at 0 A before you enter anything, the board wasn't erased: go back to step 1.</p>
 </section>
 
 <section>
@@ -149,8 +151,8 @@
     <tr><td>"Failed to initialize"</td><td>Hold the BOOT button on the board while you click Install.</td></tr>
     <tr><td>After installing, only <b>Install</b> is offered and nothing about WiFi</td><td>The board was still starting. Close the window, wait 10 seconds and click the button again.</td></tr>
     <tr><td>WiFi doesn't connect</td><td>Check the password, and that the network is 2.4 GHz.</td></tr>
-    <tr><td>New router or new WiFi password</td><td>Do step 1 of <a href="#running">Update a running board</a>. Then plug the board into the computer, click the button there and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept.</td></tr>
-    <tr><td>The board's page doesn't open</td><td>Your router may have given it a new address. Look for "BMS-Bridge" in the router's device list. Or do step 1 of <a href="#running">Update a running board</a>, plug the board into the computer, click the button there and choose <b>Visit Device</b>. If that isn't offered, close the window, wait 10 seconds and click the button again.</td></tr>
+    <tr><td>New router or new WiFi password</td><td>Switch the inverter off and disconnect all cables from the board. Plug it into the computer, click <b>Update my board</b> and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept. Then do step 4 of <a href="#running">Update a running board</a>.</td></tr>
+    <tr><td>The board's page doesn't open</td><td>Your router may have given it a new address. Look for "BMS-Bridge" in the router's device list. Or switch the inverter off, disconnect all cables from the board, plug it into the computer, click <b>Update my board</b> and choose <b>Visit Device</b>. If that isn't offered, close the window, wait 10 seconds and click the button again. Then do step 4 of <a href="#running">Update a running board</a>.</td></tr>
     <tr><td>Grey numbers and a red banner</td><td>The banner says what is missing. Check that cable.</td></tr>
     <tr><td>The battery doesn't charge or discharge</td><td>On the <b>Configuration</b> page, check that Max Charge Amps and Max Discharge Amps aren't 0 A.</td></tr>
   </table></div>

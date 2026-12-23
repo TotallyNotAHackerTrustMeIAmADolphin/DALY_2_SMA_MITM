@@ -23,6 +23,16 @@ constexpr float kMinCellThresholdV = 2.50f;
 // Upper bound for every current setpoint: catches "2500" for "250"; well
 // above anything this pack/inverter uses.
 constexpr float kMaxCurrentA = 1000.0f;
+// Default current limits. The public build (docs/adr/0003-...md) runs on
+// packs we know nothing about, so it allows nothing until someone has
+// entered the limits for that pack; trickle and limp are capped at them.
+#ifdef BRIDGE_PUBLIC_BUILD
+constexpr float kDefaultMaxChargeA = 0.0f;
+constexpr float kDefaultMaxDischargeA = 0.0f;
+#else
+constexpr float kDefaultMaxChargeA = 250.0f;
+constexpr float kDefaultMaxDischargeA = 500.0f;
+#endif
 // Moving-average window upper bound; also CellSmoother's ring-buffer depth.
 constexpr int kMaxVSamples = 20;
 // Cells in series in this pack: how many cells the BMS read expects, and
@@ -187,7 +197,7 @@ private:
 struct SystemConfig
 {
     //                     key      label                  unit   min                 max                                    default  dec  step
-    Setting<float> maxChargeA{"ca", "Max Charge Amps", "A", 0.0f, kMaxCurrentA, 250.0f, 0, "any"};
+    Setting<float> maxChargeA{"ca", "Max Charge Amps", "A", 0.0f, kMaxCurrentA, kDefaultMaxChargeA, 0, "any"};
     Setting<float> cvStartTaper{"cvt", "Start Taper Vpc", "V", kMinCellThresholdV, kDalyOvervoltageV, 3.375f, 3, "0.001"};
     Setting<float> cvHighAlarmGate{"cag", "Target Trickle Vpc", "V", kMinCellThresholdV, kDalyOvervoltageV, 3.425f, 3, "0.001"};
     Setting<float> trickleA{"ta", "Trickle Amps", "A", 0.0f, kMaxCurrentA, 2.0f, 1, "any"};
@@ -198,7 +208,7 @@ struct SystemConfig
     Setting<float> cvMaintStart{"cmsv", "Maint. Start Vpc", "V", kMinCellThresholdV, kDalyOvervoltageV, 3.030f, 3, "0.001"};
     Setting<float> cvMaintStop{"cmpp", "Maint. Stop Vpc", "V", kMinCellThresholdV, kDalyOvervoltageV, 3.220f, 3, "0.001"};
     Setting<float> maintAmps{"mam", "Maintenance Amps", "A", 0.0f, kMaxCurrentA, 20.0f, 0, "any"};
-    Setting<float> maxDischargeA{"da", "Max Discharge Amps", "A", 0.0f, kMaxCurrentA, 500.0f, 0, "any"};
+    Setting<float> maxDischargeA{"da", "Max Discharge Amps", "A", 0.0f, kMaxCurrentA, kDefaultMaxDischargeA, 0, "any"};
     Setting<float> cvStartDTaper{"cdvt", "Start Taper Vpc (D)", "V", kMinCellThresholdV, kDalyOvervoltageV, 3.100f, 3, "0.001"};
     Setting<float> cvLowAlarmGate{"clag", "Target Limp Vpc", "V", kMinCellThresholdV, kDalyOvervoltageV, 3.065f, 3, "0.001"};
     Setting<float> limpDischargeA{"ld_v2", "Limp Amps", "A", 0.0f, kMaxCurrentA, 15.0f, 0, "any"};

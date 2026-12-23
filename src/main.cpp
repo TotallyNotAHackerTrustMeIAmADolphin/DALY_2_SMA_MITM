@@ -27,12 +27,21 @@
 // Wi-Fi credentials AND network config (static IP, gateway, subnet, DNS) -
 // all in this one gitignored file, so a public checkout never reveals your
 // home network layout. See secrets_example.h for the template.
+//
+// The public build (docs/adr/0003-...md) must never include it: its binary is
+// handed to other people. It gets its network over USB instead.
+#ifdef BRIDGE_PUBLIC_BUILD
+#include <ESPmDNS.h>
+#include "WifiSetup.h"
+#else
 #include "secrets.h"
+#endif
 
 // Single source of truth for the local time zone, used by both setup()'s
 // early setenv("TZ", ...) and setupNetwork()'s configTzTime(), so the two
 // can't drift apart.
 constexpr const char *kTimeZone = "CET-1CEST,M3.5.0,M10.5.0/3";
+constexpr const char *kHostname = "BMS-Bridge";
 
 // --- GLOBAL INSTANCES ---
 DalyRS485 bms(Serial2);
@@ -493,6 +502,13 @@ void setupNetwork()
 {
   WiFi.onEvent(wifiEventHandler);
 
+#ifdef BRIDGE_PUBLIC_BUILD
+  // No waiting: loop() must be free to answer the installer, and WiFi and
+  // NTP come up in the background whenever a network is known.
+  WiFi.setHostname(kHostname);
+  WifiSetup::begin(netLogLine);
+  configTzTime(kTimeZone, "pool.ntp.org", "ptbtime1.ptb.de");
+#else
   if (!WiFi.config(local_IP, gateway, subnet, primaryDNS, secondaryDNS))
   {
     netLog("[WIFI] STA config (static IP) failed - falling back to DHCP\n");
@@ -522,6 +538,7 @@ void setupNetwork()
   {
     netLog("[WIFI] Not connected after 10s - continuing in offline mode (will keep retrying in the background)\n");
   }
+#endif
 }
 
 // --- CORE 1: SMA CAN TASK ---
@@ -673,9 +690,16 @@ void setup()
 
   setupNetwork();
 
+#ifdef BRIDGE_PUBLIC_BUILD
+  // Updates come over USB from the installer page, so no unprotected OTA
+  // port on someone else's network. Only the name, http://bms-bridge.local
+  if (MDNS.begin(kHostname))
+    MDNS.addService("http", "tcp", 80);
+#else
   ArduinoOTA.setPort(3232);
-  ArduinoOTA.setHostname("BMS-Bridge");
+  ArduinoOTA.setHostname(kHostname);
   ArduinoOTA.begin();
+#endif
 
   webUI.begin(cfg);
   netReady = true;
@@ -685,7 +709,11 @@ void setup()
 
 void loop()
 {
+#ifdef BRIDGE_PUBLIC_BUILD
+  WifiSetup::poll();
+#else
   ArduinoOTA.handle();
+#endif
   drainWifiEvents();
 
   static Interval sdTelemetry(kSdTelemetryPeriodMs);

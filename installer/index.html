@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install the BMS Bridge</title>
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7f8; --card: #fff; --ink: #1c2126; --soft: #55606b; --line: #d9dee3; --go: #1b6e3c; --stop: #a3211c; --stopbg: #fdecea; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #14171a; --card: #1f2428; --ink: #eceff1; --soft: #a9b4be; --line: #353d44; --go: #2f8f55; --stop: #ff9d96; --stopbg: #3a1f1d; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 system-ui, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 18px 60px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 0 0 8px; }
+  p, ul { margin: 8px 0; } ul { padding-left: 22px; }
+  .lead { color: var(--soft); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-top: 16px; }
+  .stop { background: var(--stopbg); border-color: var(--stop); }
+  .stop h2 { color: var(--stop); }
+  button.go { font: inherit; font-size: 19px; font-weight: 600; color: #fff; background: var(--go); border: 0; border-radius: 8px; padding: 13px 28px; margin: 8px 0; cursor: pointer; }
+  table { width: 100%; border-collapse: collapse; } td, th { text-align: left; vertical-align: top; padding: 8px 10px 8px 0; border-top: 1px solid var(--line); }
+  th { border-top: 0; } .wide { overflow-x: auto; }
+  code { overflow-wrap: anywhere; }
+  footer { color: var(--soft); font-size: 15px; margin-top: 24px; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+<h1>Install the BMS Bridge</h1>
+<p class="lead">Puts the program on your board and connects it to your WiFi. It takes about five minutes, and usually you don't need to install anything on your computer.</p>
+
+<section>
+  <h2>Only for this system</h2>
+  <ul>
+    <li>Board: <b>LilyGO T-CAN485</b></li>
+    <li>Battery: <b>16 LiFePO4 cells in series</b> with a <b>Daly Smart BMS</b> that has RS485</li>
+    <li>Inverter: <b>SMA Sunny Island</b></li>
+  </ul>
+  <p>Anything different? Stop here and ask first.</p>
+</section>
+
+<section>
+  <h2>1. Install the program</h2>
+  <p>You need a computer with <b>Chrome</b> or <b>Edge</b> (a phone won't do), and a USB cable that carries data, not only power.</p>
+  <ul>
+    <li>Disconnect the battery and inverter cables from the board. Only USB may be connected.</li>
+    <li>Plug the board into the computer and click the button.</li>
+    <li>Choose the new USB device in the list, then <b>Install BMS Bridge</b>. You don't need to tick "Erase device".</li>
+  </ul>
+  <esp-web-install-button manifest="manifest.json">
+    <button class="go" slot="activate">Install or update</button>
+    <p slot="unsupported"><b>This browser can't do it.</b> Open this page in Chrome or Edge on a computer.</p>
+    <p slot="not-allowed"><b>This page must be opened with https.</b></p>
+  </esp-web-install-button>
+</section>
+
+<section>
+  <h2>2. Connect it to your WiFi</h2>
+  <p>When the installation is done, the same window asks for your WiFi. Pick your network, type the password, then click <b>Visit Device</b>. The board only knows 2.4 GHz networks.</p>
+  <p>Save that page as a bookmark. <a href="http://bms-bridge.local">http://bms-bridge.local</a> usually works too.</p>
+  <p>Numbers are still missing and a red banner says there is no battery data. That's correct at this point.</p>
+</section>
+
+<section class="stop">
+  <h2>Stop: from here you need an expert</h2>
+  <p>The battery can deliver enough current to start a fire. The next steps must be done by someone who knows battery systems, with the system switched off while wiring.</p>
+  <p>Never switch off the protection in the BMS. This board can only ask the inverter to slow down. It can't disconnect the battery.</p>
+</section>
+
+<section>
+  <h2>3. Connect the battery and check</h2>
+  <ul>
+    <li>Connect only the BMS: RS485 <b>A</b>, <b>B</b> and <b>GND</b> to the same names on the Daly.</li>
+    <li>Power the board and open its page. After a few seconds you should see 16 cell voltages.</li>
+    <li>Compare some of them with a multimeter.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>4. Enter your limits</h2>
+  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Stay well below what your cells, cables, fuses and BMS can take, and start low.</p>
+</section>
+
+<section>
+  <h2>5. Connect the inverter</h2>
+  <div class="wide"><table>
+    <tr><th>Board (CAN)</th><th>Sunny Island, ComSync socket (RJ45)</th></tr>
+    <tr><td>H</td><td>Pin 4</td></tr>
+    <tr><td>L</td><td>Pin 5</td></tr>
+    <tr><td>GND</td><td>Pin 2</td></tr>
+  </table></div>
+  <p>Check the pins in the manual of your inverter. The cable needs a 120 Ω terminator at both ends. Stay with it for the first full charge and discharge.</p>
+</section>
+
+<section>
+  <h2>Something isn't right?</h2>
+  <div class="wide"><table>
+    <tr><th>What you see</th><th>What to do</th></tr>
+    <tr><td>The board isn't in the list</td><td>Try another USB cable first. If that doesn't help, close the list: the page then shows links to the USB driver.</td></tr>
+    <tr><td>"Failed to initialize"</td><td>Hold the BOOT button on the board while you click Install.</td></tr>
+    <tr><td>The board is already installed, but only <b>Install</b> is offered, no WiFi and no update</td><td>It was still starting. Close the window, wait 10 seconds and click the button again.</td></tr>
+    <tr><td>WiFi doesn't connect</td><td>Check the password, and that the network is 2.4 GHz.</td></tr>
+    <tr><td>New router or new WiFi password</td><td>Plug the board into the computer, click the button above and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept.</td></tr>
+    <tr><td>The board's page doesn't open</td><td>Plug the board in, click the button above and choose <b>Visit Device</b>.</td></tr>
+    <tr><td>Grey numbers and a red banner</td><td>The banner says what is missing. Check that cable.</td></tr>
+    <tr><td>The battery doesn't charge or discharge</td><td>Check that both limits in step 4 are above 0 A.</td></tr>
+  </table></div>
+</section>
+
+<section>
+  <h2>Updating later</h2>
+  <p>While the board is on USB or restarting, the inverter gets no messages from it. So switch the inverter off first and disconnect the battery and inverter cables from the board. Then click the button in step 1 and choose <b>Update BMS Bridge</b>. WiFi and limits are kept.</p>
+</section>
+
+<footer>
+  <p>Version <span id="v">?</span>. Free software without any warranty, licensed under the GPL 3.0. <a href="https://github.com/TotallyNotAHackerTrustMeIAmADolphin/DALY_2_SMA_MITM">Source code and full manual</a>. Your WiFi password goes straight from this page to the board over USB and nowhere else.</p>
+</footer>
+</main>
+<script>
+  fetch('manifest.json').then(r => r.json()).then(m => { document.getElementById('v').textContent = m.version; }).catch(() => {});
+</script>
+</body>
+</html>

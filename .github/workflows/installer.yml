@@ -1,0 +1,48 @@
+# Builds the public firmware from a clean checkout (so no secrets.h can get
+# into it) and publishes the browser installer on GitHub Pages. Only by hand:
+# whatever is published here gets flashed onto other people's boards.
+name: Publish installer
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version shown to the user, e.g. 1.0.0 (raise it every time)
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      BRIDGE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the version
+        run: '[[ "$BRIDGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - run: pip install platformio==6.2.0
+      - run: pio test -e native
+      - run: pio run -e public
+      - run: python3 scripts/make_installer.py site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

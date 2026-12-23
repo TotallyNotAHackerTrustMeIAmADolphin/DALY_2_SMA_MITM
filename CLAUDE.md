@@ -37,6 +37,9 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
   next OTA (see OTA rollback below).
 - **Monitor:** `pio run -t monitor` (115200 baud)
 - **Clean:** `pio run -t clean`
+- **Public build:** `pio run -e public`, the image for other people's boards
+  (`docs/adr/0003-...md`). Published with the browser installer by
+  `.github/workflows/installer.yml`, by hand and only when the user asks.
 - **Unit tests:** `pio test -e native` (Unity, host-side). Device env has
   `test_ignore = *`: its upload protocol is `espota`, so a device-side
   `pio test` would OTA-flash the test firmware over the live bridge. Never
@@ -83,7 +86,10 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
   inserted earlier in the row.
 - Keep `graphs_html` charts single-axis.
 - `verifyRollbackLater()` must keep returning `true` (see OTA rollback).
-- Secrets/network config: `include/secrets.h` only.
+- Secrets/network config: `include/secrets.h` only. The public build
+  (`BRIDGE_PUBLIC_BUILD`) must never include it, and keeps its 0 A default
+  limits (`docs/adr/0003-...md`). Never hand out a default-env binary: it
+  contains the WiFi password.
 - `ESPAsyncWebServer`/`AsyncTCP` pinned exactly in `platformio.ini`; bump
   deliberately (#11, lwIP thread).
 
@@ -129,6 +135,8 @@ lock-free exception.
 - `SDLogger.cpp` — SD writer task; access via `sdMutex_`, never held for a whole file (downloads, graph and tail reads lock per chunk/batch, #135); decimation in `CsvDecimation.h`
 - `WebDashboard.cpp` — `ESPAsyncWebServer` routes, SSE, `/forceCharge/on|off`/`/resetSMA`, `/api/logs/*` (guarded by `findLogFile()`); `saveConfig()` uses `ConfigForm`/`ConfigStore`
 - `Diagnostics.cpp` — boot diagnostics, health log, OTA rollback, coredump routes (below)
+- `ImprovSerial.h`+`WifiSetup.cpp` — public build's WiFi setup over USB, pure protocol + adapter — `test_improvserial/`; its 0 A defaults — `test_publicbuild/`
+- `installer/index.html`, `scripts/make_installer.py` — the browser installer page and its packaging
 - `pin_config.h` — LilyGO T-CAN485 pin map (`5V_EN` driven high for RS485/CAN)
 - `main.cpp` — wiring: WiFi/NTP/OTA setup, two-core task split, `netLog`, mutex timeouts
 

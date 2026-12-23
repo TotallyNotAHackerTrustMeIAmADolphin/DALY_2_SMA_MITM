@@ -107,6 +107,9 @@ turn on the board's 120 Ω switch, or fit a resistor if yours has none.
 
 ## Get started
 
+These steps are for your own build. For someone without programming tools there is a
+[browser installer](#giving-it-to-someone-else).
+
 You need [PlatformIO](https://platformio.org/install) and a USB cable.
 
 **1. Add your network settings.** This file is ignored by git, so it stays private.
@@ -144,6 +147,20 @@ previous version. Wait for `[SYS] Firmware confirmed` in the log before you upda
 
 **Keep the inverter on and connected while you update.** Without it the new firmware is
 never confirmed, a second update is refused, and the next reset brings the old version back.
+
+### Giving it to someone else
+
+Never send anyone your own firmware file: your WiFi password can be read from it. There
+is a separate public build for this, installed from a web page:
+
+- It works in Chrome or Edge on a computer, with the board plugged in over USB.
+- WiFi is set up on the same page. No IP address needed, the board is at
+  `http://bms-bridge.local`.
+- Both current limits start at **0 A** until someone enters the right ones for that pack.
+- Updates use the same page and keep all settings.
+
+To publish the page, turn on GitHub Pages once (*Settings → Pages → Source: GitHub
+Actions*), then run *Actions → Publish installer* with a new version number.
 
 ## Settings
 

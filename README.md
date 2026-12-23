@@ -45,18 +45,19 @@ Two more details make it work on a real pack:
 
 ## What you get
 
-- **Fails to zero.** Stale, missing or invalid cell data means 0 A both ways.
-  Nothing is sent to the inverter until the BMS has delivered real data.
+- **Fails to zero.** If good BMS data stops, the last limits hold for up to 60 s (you
+  can change this), then both drop to 0 A. Nothing is sent to the inverter until the
+  BMS has delivered real data.
 - **Winter force charge.** If any cell sags too low, the bridge blocks discharge and
   reports 2 % state of charge, so the Sunny Island charges from the grid. You can
-  also start it by hand.
+  also start it by hand, but then **you must stop it by hand** too.
 - **Live dashboard.** Pack values, all 16 cells and an event log, in any browser.
 - **History on SD card.** A CSV row every 10 seconds plus an event log, one file of
   each per day, to view, graph or download from the browser.
-- **BMS protection log.** MOSFET states and alarms are recorded when they change,
-  so you can tell whether the BMS or the inverter acted first.
+- **BMS protection log.** MOSFET states and alarms are recorded when they change, to
+  compare with the inverter's own event log after a fault.
 - **Self-recovery.** The CAN driver restarts itself after a bus fault. An OTA update
-  that doesn't prove itself is rolled back on the next reset.
+  that can't reach WiFi or the BMS is rolled back on the next reset.
 - **Tested logic.** The limit math and both protocols have unit tests that run on
   your computer, with address and undefined-behaviour sanitizers on.
 
@@ -114,7 +115,8 @@ You need [PlatformIO](https://platformio.org/install) and a USB cable.
 cp include/secrets_example.h include/secrets.h
 ```
 
-Fill in the WiFi name and password, and a free static IP address on your network.
+Fill in the WiFi name and password, a free static IP address, and your network's
+gateway, subnet and DNS servers.
 
 **2. Flash over USB.** The first flash has to be over USB.
 
@@ -136,14 +138,20 @@ cells, cables and fuses are rated for.
 pio run -t upload    # over WiFi, to the address in secrets.h
 ```
 
-New firmware is confirmed after two minutes with WiFi up and BMS data arriving. A
-reset before that boots the previous version. Wait for `[SYS] Firmware confirmed`
-in the log before you update again.
+Two minutes after starting, new firmware is confirmed once WiFi is up and the BMS has
+been read. A reset before that boots the previous version. The check doesn't cover the
+inverter link, so look at that yourself. Wait for `[SYS] Firmware confirmed` in the log
+before you update again.
 
 ## Settings
 
 Change these on the Configuration page. They apply at once and survive a restart.
-Values out of range or in the wrong order are refused.
+Values out of range are refused, and so are voltage thresholds in the wrong order.
+
+> [!IMPORTANT]
+> Trickle Amps and Limp Amps are floors. If you set a maximum below them, even to 0 A,
+> the floor still applies: 2 A charge and 15 A discharge by default. To allow less,
+> lower the floor as well.
 
 <details>
 <summary><b>All 17 settings and their defaults</b></summary>
@@ -151,26 +159,26 @@ Values out of range or in the wrong order are refused.
 | Setting | Default | What it does |
 |---|---|---|
 | **Charging** | | |
-| Max Charge Amps | 250 A | Highest charge current |
+| Max Charge Amps | 250 A | Highest charge current, but never less than Trickle Amps |
 | Start Taper Vpc | 3.375 V | Highest cell above this: current starts to fall |
 | Target Trickle Vpc | 3.425 V | Highest cell at this: trickle current only |
 | Trickle Amps | 2 A | Current left for balancing |
-| Max Charge Vpc | 3.450 V | Highest cell at this: 0 A. Can't be set above 3.550 V |
+| Max Charge Vpc | 3.450 V | Highest cell at this: 0 A. Also sets the pack voltage limit (× 16). Can't be set above 3.550 V |
 | **Winter force charge** | | |
 | Maint. Start Vpc | 3.030 V | Lowest cell below this: start charging from the grid |
-| Maint. Stop Vpc | 3.220 V | Lowest cell above this: stop |
+| Maint. Stop Vpc | 3.220 V | Lowest cell above this: stop. Doesn't stop a force charge started by hand |
 | Maintenance Amps | 20 A | Highest force-charge current. Never exceeds the normal charge limit |
 | **Discharging** | | |
-| Max Discharge Amps | 500 A | Highest discharge current |
+| Max Discharge Amps | 500 A | Highest discharge current, but never less than Limp Amps |
 | Start Taper Vpc (D) | 3.100 V | Lowest cell below this: current starts to fall |
 | Target Limp Vpc | 3.065 V | Lowest cell at this: limp current only |
 | Limp Amps | 15 A | Current left to keep essentials running |
-| Min Discharge Vpc | 3.000 V | Lowest cell at this: 0 A |
+| Min Discharge Vpc | 3.000 V | Lowest cell at this: 0 A. Also sets the pack voltage limit (× 16) |
 | **Tuning** | | |
 | Voltage Window | 12 samples | Length of the moving average, about 29 s |
 | BMS timeout | 60 s | No complete BMS reading for this long: 0 A |
 | Cell spread: start derating | 60 mV | Gap at which limits start to shrink |
-| Cell spread: full derating | 150 mV | Gap at which only trickle and limp current remain |
+| Cell spread: full derating | 150 mV | Gap at which only trickle and limp current remain. Keep it above the start value |
 
 </details>
 
@@ -178,12 +186,23 @@ Values out of range or in the wrong order are refused.
 
 - **Keep the BMS protection on.** The bridge asks the inverter to slow down. Only the
   BMS, fuses and contactors can disconnect the pack.
+- **A silent bridge doesn't send 0 A.** If it loses power, crashes or loses the CAN bus,
+  it sends nothing. Check what your inverter does when BMS messages stop.
+- **The dashboard can show old values.** When the BMS link is lost, the numbers freeze
+  and nothing on the page says so. The log shows `Data stale` once limits drop to 0 A.
 - **There is no temperature protection here.** The bridge reads no sensor and always
   reports 22 °C to the inverter. Charging LiFePO4 below 0 °C damages it, so the BMS
   must block that.
 - **There is no login.** Anyone on your network can change limits or flash firmware.
   Use a trusted network and never expose the bridge to the internet.
 - **Cell limits assume LiFePO4** and a BMS overvoltage cutoff of 3.65 V.
+
+## Dashboard buttons
+
+| Button | What it does |
+|---|---|
+| **Trigger force charge** | Charges from the grid and blocks discharge until you press it again or the bridge restarts. If the button already says "Stop force charge" because an *automatic* charge is running, pressing it starts a manual one as well |
+| **Clear SMA error (Reset)** | Sends a discharge voltage limit of 0 V for 5.5 seconds, imitating a battery disconnect, to clear a latched inverter fault |
 
 ## Reference
 
@@ -211,10 +230,13 @@ Values out of range or in the wrong order are refused.
 |---|---|
 | `/events` | Live values and log lines as server-sent events (`data`, `log`) |
 | `/api/logs/list` | Files on the SD card, as JSON |
-| `/api/logs/content?file=` | The last 8 KB of a file |
+| `/api/logs/content?file=` | The last 8 KB of a file, for files up to 512 KB |
 | `/api/logs/download?file=` | The whole file |
 | `/api/logs/graph?file=` | A day's CSV, thinned to about 300 points |
 | `/api/coredump/summary`, `/api/coredump` | Details of the last crash, if there was one |
+| `POST /toggleMaint` | **Turns manual force charge on or off** |
+| `POST /resetSMA` | **Runs the inverter reset** described above |
+| `/save` | **Changes settings.** Used by the Configuration page |
 
 </details>
 
@@ -225,8 +247,11 @@ Values out of range or in the wrong order are refused.
 |---|---|
 | "Waiting for BMS data" | RS485 `A`/`B` swapped, or a missing ground |
 | Dashboard works, inverter sees no battery | CAN ground on pin 2, termination at both ends, inverter battery type |
+| Values don't change, or vanish after a reload | The BMS link is lost. Look for `Data stale` in the log |
 | Charge limit is 0 A | A cell is at Max Charge Vpc, or BMS data is stale. The log says which |
-| Charge limit is lower than expected | The Cell Spread card shows any derating |
+| Charge limit is lower than expected | The highest cell is in the taper, the cells are uneven (Cell Spread card), or force charge is on |
+| Battery won't discharge | Force charge is on, or a cell is at Min Discharge Vpc |
+| A full day's CSV won't open under Logs | It is over 512 KB. Use Download or Graphs |
 | "No log files found" | Insert the SD card, then restart the bridge |
 | Logs work, graphs stay empty | Your browser loads Chart.js from the internet, so it needs a connection |
 | Log times are off by hours | The time zone is Central European. Change `kTimeZone` in `src/main.cpp` |

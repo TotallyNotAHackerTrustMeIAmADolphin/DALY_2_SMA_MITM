@@ -94,7 +94,7 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
 </div>
 
 <div class="card" style="margin: 0 15px;">
-  <button class="btn btn-blue" id="mbtn" onclick="toggleForce()" disabled>FORCE CHARGE: WAITING FOR DATA</button>
+  <button class="btn btn-blue" id="mbtn" onclick="toggleForce()" disabled autocomplete="off">FORCE CHARGE: WAITING FOR DATA</button>
   <button class="btn btn-red" onclick="if(confirm('Simulate battery disconnect?')) postAction('/resetSMA')">CLEAR SMA ERROR (Reset)</button>
 </div>
 <div id="console">Loading history...<br></div>

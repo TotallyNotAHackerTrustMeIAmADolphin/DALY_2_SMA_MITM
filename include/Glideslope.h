@@ -10,6 +10,7 @@
 
 #include <stdint.h>
 #include <math.h>
+#include <algorithm>
 #include "SystemConfig.h"
 
 namespace Glideslope
@@ -131,7 +132,11 @@ namespace Glideslope
     // spreadMv (#24, smoothed - see spreadFactor()'s comment) derates the
     // taper/full-current result via spreadFactor(), clamped back up to
     // trickleA; never applied to the hard 0A/gate-trickle branches (already
-    // gated by the weak cell's own raw voltage) or in maintenance mode.
+    // gated by the weak cell's own raw voltage).
+    //
+    // Maintenance (force charge) only caps the result at maintAmps: it can
+    // never get more than normal charging would at the same cell voltages
+    // and spread, whatever maintAmps is set to.
     inline uint16_t calculateCCL(const SystemConfig &cfg, float smoothedMaxV, float rawMaxV, uint16_t spreadMv, bool bmsFresh, bool maintenanceActive)
     {
         if (!bmsFresh)
@@ -145,21 +150,21 @@ namespace Glideslope
             isnan(cfg.maxChargeA) || isnan(cfg.trickleA) || isnan(cfg.maintAmps))
             return 0;
 
-        // Checked before maintenance: a force charge never bypasses the cutoff or gate (#60).
         if (rawMaxV >= cfg.cvMaxCharge)
             return 0;
-        if (rawMaxV >= cfg.cvHighAlarmGate)
-            return toDeciAmps(maintenanceActive ? fminf(cfg.maintAmps, cfg.trickleA) : (float)cfg.trickleA);
-
-        if (maintenanceActive)
-            return toDeciAmps(cfg.maintAmps);
 
         float factor = spreadFactor(spreadMv, cfg.spreadStartMv, cfg.spreadMaxMv);
 
-        if (smoothedMaxV > cfg.cvStartTaper)
-            return taperLimit(cfg.cvHighAlarmGate - smoothedMaxV, cfg.cvHighAlarmGate - cfg.cvStartTaper,
-                              cfg.trickleA, cfg.maxChargeA, factor);
-        return fullLimit(cfg.maxChargeA, cfg.trickleA, factor);
+        uint16_t limit;
+        if (rawMaxV >= cfg.cvHighAlarmGate)
+            limit = toDeciAmps(cfg.trickleA);
+        else if (smoothedMaxV > cfg.cvStartTaper)
+            limit = taperLimit(cfg.cvHighAlarmGate - smoothedMaxV, cfg.cvHighAlarmGate - cfg.cvStartTaper,
+                               cfg.trickleA, cfg.maxChargeA, factor);
+        else
+            limit = fullLimit(cfg.maxChargeA, cfg.trickleA, factor);
+
+        return maintenanceActive ? std::min(limit, toDeciAmps(cfg.maintAmps)) : limit;
     }
 
     // Discharge current limit - mirror image of calculateCCL. See its

@@ -27,7 +27,8 @@
 
 // logs_html/graphs_html's toolbar markup; the only difference between the two
 // pages is which function Reload calls, so that's the macro's argument.
-#define FILE_TOOLBAR(reloadFn) "<div class=\"toolbar\"><select id=\"fileSelect\"></select><button class=\"btn\" onclick=\"" reloadFn "()\">Reload</button><a id=\"downloadLink\" class=\"btn\" style=\"text-decoration:none;\" href=\"#\" download>Download</a></div>"
+// Picking a file re-points Download at it right away, without a Reload (#136).
+#define FILE_TOOLBAR(reloadFn) "<div class=\"toolbar\"><select id=\"fileSelect\" onchange=\"armDownload(this)\"></select><button class=\"btn\" onclick=\"" reloadFn "()\">Reload</button><a id=\"downloadLink\" class=\"btn\" style=\"text-decoration:none;\" href=\"#\" download>Download</a></div>"
 
 // Single source of truth for the "fetch a file list, filter it, optionally
 // populate a <select>, auto-select the newest" JS shared by index_html's
@@ -226,7 +227,7 @@ const char config_html[] PROGMEM = HTML_HEAD("Settings") R"rawliteral(
       !!IN_cmsv!!</div>
     <div class="row"><div class="text-group"><strong>!!LABEL_cmpp!!</strong><span class="desc">Stop grid charge when cells reach this.</span></div>
       !!IN_cmpp!!</div>
-    <div class="row"><div class="text-group"><strong>!!LABEL_mam!!</strong><span class="desc">Constant current drawn from grid.</span></div>
+    <div class="row"><div class="text-group"><strong>!!LABEL_mam!!</strong><span class="desc">Highest current drawn from grid. Reduced like normal charging: never above Max Charge Amps, the voltage taper or the cell spread derating.</span></div>
       !!IN_mam!!</div>
 
     <h2>Discharging Profile</h2>

@@ -12,6 +12,7 @@
 bool SDLogger::initialized = false;
 QueueHandle_t SDLogger::logQueue = NULL;
 SemaphoreHandle_t SDLogger::sdMutex_ = NULL;
+std::weak_ptr<SDLogger::Download> SDLogger::activeDownload_;
 LogSink SDLogger::debugCb = nullptr;
 std::atomic<uint32_t> SDLogger::droppedQueueFull_{0};
 std::atomic<uint32_t> SDLogger::droppedLockTimeout_{0};
@@ -32,14 +33,15 @@ namespace
         char data[kMsgDataBytes];
     };
 
-    // Bounds sdMutex_ hold time for a two-pass scan of a huge source file.
+    // Bounds how long a graph scan keeps async_tcp busy.
     constexpr uint32_t kMaxGraphSourceBytes = 4 * 1024 * 1024;
-    // readTail() can't seek (see its own comment) and scans from 0 for its
-    // whole hold, so this cap is much tighter.
+    // readTail() can't seek (see its own comment) and scans from 0 to show
+    // the last few KB, so this cap is much tighter.
     constexpr uint32_t kMaxTailSourceBytes = 512 * 1024;
     constexpr size_t kMaxGraphTargetPoints = 2000;
     constexpr size_t kGraphOutBufBytes = 2048;
     constexpr size_t kSdReadChunkBytes = 512;
+    constexpr int kChunksPerLock = 8;
 
     constexpr TickType_t kWriterLockTimeout = pdMS_TO_TICKS(1000);
     constexpr TickType_t kListLockTimeout = pdMS_TO_TICKS(500);
@@ -65,33 +67,44 @@ namespace
         return SDLogger::ReadResult::Ok;
     }
 
-    // All web routes run on async_tcp: if it already holds sdMutex_ (a
-    // download in progress), fail now instead of waiting on itself (#116).
-    TickType_t webLockTimeout(SemaphoreHandle_t mutex, TickType_t t)
-    {
-        if (xSemaphoreGetMutexHolder(mutex) == xTaskGetCurrentTaskHandle())
-            return 0;
-        return t;
-    }
-
     // Reads file in kSdReadChunkBytes pieces up to limitBytes, calling
-    // onChunk(data, len) per chunk and feeding the watchdog along the way.
+    // onChunk(data, len) per chunk, then closes it. Call without the SD lock:
+    // it is taken for kChunksPerLock chunks at a time, and the pause after
+    // each batch lets the waiting writer in (#135). False if the lock timed
+    // out before the end.
     template <class F>
-    void streamChunks(File &file, uint32_t limitBytes, F onChunk)
+    bool streamAndClose(SemaphoreHandle_t mutex, TickType_t timeout, File &file, uint32_t limitBytes, F onChunk)
     {
         uint8_t buf[kSdReadChunkBytes];
-        uint32_t bytesRead = 0;
-        uint32_t chunkCount = 0;
-        int n;
-        while (bytesRead < limitBytes && (n = file.read(buf, sizeof(buf))) > 0)
+        uint32_t left = limitBytes;
+        while (true)
         {
-            onChunk(buf, (size_t)n);
-            bytesRead += (uint32_t)n;
-            if (++chunkCount % 8 == 0)
+            // Before the lock, not after: opening the file may already have used
+            // up part of async_tcp's 5 s watchdog.
+            esp_task_wdt_reset();
             {
-                esp_task_wdt_reset();
-                vTaskDelay(1);
+                MutexLock lock(mutex, timeout);
+                if (!lock)
+                {
+                    file.close(); // read-only, so safe without the lock
+                    return false;
+                }
+                for (int i = 0; i < kChunksPerLock && left > 0; i++)
+                {
+                    size_t n = file.read(buf, std::min<size_t>(left, sizeof(buf)));
+                    if (n == 0)
+                        left = 0;
+                    else
+                        onChunk(buf, n);
+                    left -= std::min<uint32_t>(left, n);
+                }
+                if (left == 0)
+                {
+                    file.close();
+                    return true;
+                }
             }
+            vTaskDelay(1);
         }
     }
 }
@@ -285,7 +298,7 @@ bool SDLogger::listLogFiles(std::vector<LogFileInfo> &outFiles)
     if (!initialized) // no card mounted: empty list, not a busy-card error
         return true;
 
-    if (xSemaphoreTake(sdMutex_, webLockTimeout(sdMutex_, kListLockTimeout)) != pdTRUE)
+    if (xSemaphoreTake(sdMutex_, kListLockTimeout) != pdTRUE)
         return false;
 
     File root = SD.open("/");
@@ -333,15 +346,16 @@ SDLogger::ReadResult SDLogger::readTail(const String &fileName, String &outConte
     if (!initialized)
         return ReadResult::Busy;
 
-    MutexLock lock(sdMutex_, webLockTimeout(sdMutex_, kTailLockTimeout));
-    if (!lock)
-        return ReadResult::Busy;
-
     File file;
     uint32_t sourceSize = 0;
-    ReadResult openResult = openBounded("/" + fileName, kMaxTailSourceBytes, file, sourceSize);
-    if (openResult != ReadResult::Ok)
-        return openResult;
+    {
+        MutexLock lock(sdMutex_, kTailLockTimeout);
+        if (!lock)
+            return ReadResult::Busy;
+        ReadResult openResult = openBounded("/" + fileName, kMaxTailSourceBytes, file, sourceSize);
+        if (openResult != ReadResult::Ok)
+            return openResult;
+    }
 
     // The source size is already known, so the last maxBytes bytes can be
     // picked out in one sequential pass - no rolling front-erase needed.
@@ -350,13 +364,17 @@ SDLogger::ReadResult SDLogger::readTail(const String &fileName, String &outConte
     size_t skip = (sourceSize > maxBytes) ? (sourceSize - maxBytes) : 0;
     outContent.reserve(maxBytes);
     uint32_t seen = 0;
-    streamChunks(file, sourceSize, [&](const uint8_t *data, size_t len)
-                 {
+    bool complete = streamAndClose(sdMutex_, kTailLockTimeout, file, sourceSize, [&](const uint8_t *data, size_t len)
+                                   {
         size_t start = (seen < skip) ? std::min<size_t>(skip - seen, len) : 0;
         if (start < len)
             outContent.concat((const char *)data + start, (unsigned int)(len - start));
         seen += (uint32_t)len; });
-    file.close();
+    if (!complete)
+    {
+        outContent = "";
+        return ReadResult::Busy;
+    }
 
     // The retained tail started mid-line: drop its leading partial line (up
     // to and including the first '\n'), unless that newline is the tail's
@@ -387,29 +405,30 @@ SDLogger::ReadResult SDLogger::readGraphSeries(const String &fileName, size_t ta
     targetPoints = std::max<size_t>(targetPoints, 1);
     targetPoints = std::min(targetPoints, kMaxGraphTargetPoints);
 
-    MutexLock lock(sdMutex_, webLockTimeout(sdMutex_, kGraphLockTimeout));
-    if (!lock)
-        return ReadResult::Busy;
-
     String path = "/" + fileName;
+    outCSV.reserve(outCSV.length() + (targetPoints + 1) * 60);
 
-    // Cheap size check before committing to a two-pass scan; the sample
-    // pass below reuses this same handle instead of reopening.
     File file;
-    uint32_t sourceSize = 0;
-    ReadResult openResult = openBounded(path, kMaxGraphSourceBytes, file, sourceSize);
-    if (openResult != ReadResult::Ok)
-    {
-        outCSV = "";
-        return openResult;
-    }
-
-    // Estimate the row count from a short sample after the header instead
-    // of a full-file scan - a telemetry row is fairly uniform width.
-    constexpr uint32_t kSampleBytes = 4096;
     uint32_t dataBytes = 0;
     size_t skip = 1;
     {
+        MutexLock lock(sdMutex_, kGraphLockTimeout);
+        if (!lock)
+            return ReadResult::Busy;
+
+        // Cheap size check before committing to a two-pass scan; the sample
+        // pass below reuses this same handle instead of reopening.
+        uint32_t sourceSize = 0;
+        ReadResult openResult = openBounded(path, kMaxGraphSourceBytes, file, sourceSize);
+        if (openResult != ReadResult::Ok)
+        {
+            outCSV = "";
+            return openResult;
+        }
+
+        // Estimate the row count from a short sample after the header instead
+        // of a full-file scan - a telemetry row is fairly uniform width.
+        constexpr uint32_t kSampleBytes = 4096;
         String header = file.readStringUntil('\n');
         uint32_t headerBytes = (uint32_t)header.length() + 1;
         dataBytes = (sourceSize > headerBytes) ? (sourceSize - headerBytes) : 0;
@@ -426,52 +445,79 @@ SDLogger::ReadResult SDLogger::readGraphSeries(const String &fileName, size_t ta
                 if (sampleBuf[i] == '\n')
                     sampleLines++;
         }
+        file.close();
 
         skip = CsvDecimation::estimateSkip(dataBytes, sampleBytesRead, sampleLines, targetPoints);
+
+        // Fresh handle for the buffered pass below, past the header.
+        file = SD.open(path, FILE_READ);
+        if (!file)
+        {
+            outCSV = "";
+            return ReadResult::NotFound;
+        }
+        file.readStringUntil('\n');
     }
-    file.close();
 
-    // Fresh handle, buffered pass: feeds decimated rows straight into outCSV.
-    File f = SD.open(path, FILE_READ);
-    if (!f)
-    {
-        outCSV = "";
-        return ReadResult::NotFound;
-    }
-
-    outCSV.reserve(outCSV.length() + (targetPoints + 1) * 60);
-    f.readStringUntil('\n'); // header, discarded
-
+    // Feeds decimated rows straight into outCSV.
     CsvDecimation::Accumulator accum(kFieldIndices, kFieldCount, skip);
     char outBuf[kGraphOutBufBytes];
-    streamChunks(f, dataBytes, [&accum, &outCSV, &outBuf](const uint8_t *data, size_t len)
-                 {
+    bool complete = streamAndClose(sdMutex_, kGraphLockTimeout, file, dataBytes, [&accum, &outCSV, &outBuf](const uint8_t *data, size_t len)
+                                   {
         size_t outLen = 0;
         accum.feed(data, len, outBuf, sizeof(outBuf), &outLen);
         if (outLen > 0)
             outCSV.concat(outBuf, (unsigned int)outLen); });
+    if (!complete)
+    {
+        outCSV = "";
+        return ReadResult::Busy;
+    }
 
     // A final row with no trailing newline (writer's last flush pending).
     size_t finalLen = 0;
     accum.finish(outBuf, sizeof(outBuf), &finalLen);
     if (finalLen > 0)
         outCSV.concat(outBuf, (unsigned int)finalLen);
-    f.close();
 
     return ReadResult::Ok;
 }
 
-std::shared_ptr<MutexLock> SDLogger::beginDownload(const String &fileName, String &outPath)
+SDLogger::ReadResult SDLogger::openDownload(const String &fileName, std::shared_ptr<Download> &out)
 {
-    outPath = "";
+    out.reset();
 
-    if (!initialized)
-        return nullptr;
+    if (!initialized || !activeDownload_.expired())
+        return ReadResult::Busy;
 
-    auto lock = std::make_shared<MutexLock>(sdMutex_, webLockTimeout(sdMutex_, kDownloadLockTimeout));
-    if (!*lock)
-        return nullptr;
+    MutexLock lock(sdMutex_, kDownloadLockTimeout);
+    if (!lock)
+        return ReadResult::Busy;
 
-    outPath = "/" + fileName;
-    return lock;
+    File file = SD.open("/" + fileName, FILE_READ);
+    if (!file)
+        return ReadResult::NotFound;
+
+    out = std::make_shared<Download>(file);
+    activeDownload_ = out;
+    return ReadResult::Ok;
+}
+
+size_t SDLogger::Download::read(uint8_t *buf, size_t len)
+{
+    // One TCP event can bring several reads, each waiting for the lock.
+    esp_task_wdt_reset();
+    MutexLock lock(sdMutex_, kDownloadLockTimeout);
+    if (!lock)
+        return 0;
+    return file_.read(buf, len);
+}
+
+SDLogger::Download::~Download()
+{
+    // Closes even if the lock timed out: a leaked handle would use up one of
+    // the SD library's 5 open files, and closing a read-only one writes nothing.
+    esp_task_wdt_reset();
+    MutexLock lock(sdMutex_, kDownloadLockTimeout);
+    file_.close();
 }

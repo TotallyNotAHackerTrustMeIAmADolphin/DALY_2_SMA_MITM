@@ -13,6 +13,10 @@ namespace RollbackConfirm
     // "not confirmed" warning can fire.
     constexpr unsigned long kConfirmAfterMs = 2UL * 60UL * 1000UL;
 
+    // How old the BMS data may be to count as "up". Fixed, not bmsTimeout:
+    // that can be set to 10 minutes, and one early read would then do (#142).
+    constexpr int kBmsMaxAgeS = 15;
+
     // Persistent between calls; owned by Diagnostics::confirmImageIfReady()
     // as a function-local `static`.
     struct State
@@ -31,10 +35,11 @@ namespace RollbackConfirm
         bool logNotConfirmed = false;
     };
 
+    // bmsUp/canUp mean "working now", not "worked once since boot" (#142).
     // imagePendingVerify is the caller's answer to "is the running OTA
     // partition still ESP_OTA_IMG_PENDING_VERIFY?", passed in rather than
     // queried here so this stays free of esp_ota_ops.h.
-    inline Action decide(State &state, bool wifiUp, bool bmsUp,
+    inline Action decide(State &state, bool wifiUp, bool bmsUp, bool canUp,
                           unsigned long nowMs, bool imagePendingVerify)
     {
         Action action;
@@ -42,7 +47,7 @@ namespace RollbackConfirm
         if (state.imageConfirmed || nowMs <= kConfirmAfterMs)
             return action;
 
-        if (wifiUp && bmsUp)
+        if (wifiUp && bmsUp && canUp)
         {
             state.imageConfirmed = true;
             action.confirmNow = true;

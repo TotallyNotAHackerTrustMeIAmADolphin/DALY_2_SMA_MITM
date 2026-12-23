@@ -19,12 +19,17 @@ neatly under a single module:
 **OTA rollback.** `verifyRollbackLater()` (`src/Diagnostics.cpp`) overrides a
 weak Arduino-core symbol to return `true`, so the bootloader does not mark a
 freshly OTA-flashed image valid at boot. `loop()` calls
-`Diagnostics::confirmImageIfReady(wifiUp, bmsUp)`, which confirms the image
+`Diagnostics::confirmImageIfReady(wifiUp, bmsUp, canUp)`, which confirms the image
 (`esp_ota_mark_app_valid_cancel_rollback()`) the first time, at or after 2
-minutes of uptime, that a check finds both WiFi and the BMS link up
+minutes of uptime, that a check finds WiFi, the BMS link and the CAN link up
 (`include/RollbackConfirm.h`'s `decide()`) - a point-in-time check, not a
-continuity requirement: WiFi/BMS don't need to have been up for the whole
+continuity requirement: the links don't need to have been up for the whole
 2 minutes, only at the moment `loop()` happens to check past the deadline.
+"Up" means working now, not once since boot (#142): BMS data no
+older than 15 s, and a CAN frame acknowledged by another node in the last 5 s.
+With the inverter off or disconnected, as on a bench, nothing acknowledges
+frames, so the image stays unconfirmed. That is accepted: an update that
+can't reach the inverter must not become permanent.
 Any reset before confirmation - panic, WDT,
 brownout, power cycle - makes the bootloader boot the previous image instead.
 This only works on a device whose bootloader was USB-flashed from a core

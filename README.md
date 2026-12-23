@@ -57,7 +57,7 @@ Two more details make it work on a real pack:
 - **BMS protection log.** MOSFET states and alarms are recorded when they change, to
   compare with the inverter's own event log after a fault.
 - **Self-recovery.** The CAN driver restarts itself after a bus fault. An OTA update
-  that can't reach WiFi or the BMS is rolled back on the next reset.
+  that can't reach WiFi, the BMS or the inverter is rolled back on the next reset.
 - **Tested logic.** The limit math and both protocols have unit tests that run on
   your computer, with address and undefined-behaviour sanitizers on.
 
@@ -138,20 +138,20 @@ cells, cables and fuses are rated for.
 pio run -t upload    # over WiFi, to the address in secrets.h
 ```
 
-Two minutes after starting, new firmware is confirmed once WiFi is up and the BMS has
-been read. A reset before that boots the previous version. The check doesn't cover the
-inverter link, so look at that yourself. Wait for `[SYS] Firmware confirmed` in the log
-before you update again.
+Two minutes after starting, new firmware is confirmed once WiFi is up, the BMS is answering
+and something on the CAN bus has acknowledged a message. A reset before that boots the
+previous version. Wait for `[SYS] Firmware confirmed` in the log before you update again.
+
+**Keep the inverter on and connected while you update.** Without it the new firmware is
+never confirmed, a second update is refused, and the next reset brings the old version back.
 
 ## Settings
 
 Change these on the Configuration page. They apply at once and survive a restart.
 Values out of range are refused, and so are voltage thresholds in the wrong order.
 
-> [!IMPORTANT]
-> Trickle Amps and Limp Amps are floors. If you set a maximum below them, even to 0 A,
-> the floor still applies: 2 A charge and 15 A discharge by default. To allow less,
-> lower the floor as well.
+A maximum always wins: set Max Charge Amps or Max Discharge Amps to 0 A and nothing is
+allowed in that direction, whatever Trickle Amps and Limp Amps say.
 
 <details>
 <summary><b>All 17 settings and their defaults</b></summary>
@@ -159,20 +159,20 @@ Values out of range are refused, and so are voltage thresholds in the wrong orde
 | Setting | Default | What it does |
 |---|---|---|
 | **Charging** | | |
-| Max Charge Amps | 250 A | Highest charge current, but never less than Trickle Amps |
+| Max Charge Amps | 250 A | Highest charge current. 0 A stops charging |
 | Start Taper Vpc | 3.375 V | Highest cell above this: current starts to fall |
 | Target Trickle Vpc | 3.425 V | Highest cell at this: trickle current only |
-| Trickle Amps | 2 A | Current left for balancing |
+| Trickle Amps | 2 A | Current left for balancing. Never above Max Charge Amps |
 | Max Charge Vpc | 3.450 V | Highest cell at this: 0 A. Also sets the pack voltage limit (× 16). Can't be set above 3.550 V |
 | **Winter force charge** | | |
 | Maint. Start Vpc | 3.030 V | Lowest cell below this: start charging from the grid |
 | Maint. Stop Vpc | 3.220 V | Lowest cell above this: stop. Doesn't stop a force charge started by hand |
 | Maintenance Amps | 20 A | Highest force-charge current. Never exceeds the normal charge limit |
 | **Discharging** | | |
-| Max Discharge Amps | 500 A | Highest discharge current, but never less than Limp Amps |
+| Max Discharge Amps | 500 A | Highest discharge current. 0 A stops discharging |
 | Start Taper Vpc (D) | 3.100 V | Lowest cell below this: current starts to fall |
 | Target Limp Vpc | 3.065 V | Lowest cell at this: limp current only |
-| Limp Amps | 15 A | Current left to keep essentials running |
+| Limp Amps | 15 A | Current left to keep essentials running. Never above Max Discharge Amps |
 | Min Discharge Vpc | 3.000 V | Lowest cell at this: 0 A. Also sets the pack voltage limit (× 16) |
 | **Tuning** | | |
 | Voltage Window | 12 samples | Length of the moving average, about 29 s |
@@ -188,8 +188,8 @@ Values out of range are refused, and so are voltage thresholds in the wrong orde
   BMS, fuses and contactors can disconnect the pack.
 - **A silent bridge doesn't send 0 A.** If it loses power, crashes or loses the CAN bus,
   it sends nothing. Check what your inverter does when BMS messages stop.
-- **The dashboard can show old values.** When the BMS link is lost, the numbers freeze
-  and nothing on the page says so. The log shows `Data stale` once limits drop to 0 A.
+- **Grey numbers are old numbers.** If the BMS or the bridge goes quiet, the dashboard
+  turns grey after 15 to 20 seconds and a red banner says why.
 - **There is no temperature protection here.** The bridge reads no sensor and always
   reports 22 °C to the inverter. Charging LiFePO4 below 0 °C damages it, so the BMS
   must block that.
@@ -201,7 +201,7 @@ Values out of range are refused, and so are voltage thresholds in the wrong orde
 
 | Button | What it does |
 |---|---|
-| **Trigger force charge** | Charges from the grid and blocks discharge until you press it again or the bridge restarts. If the button already says "Stop force charge" because an *automatic* charge is running, pressing it starts a manual one as well |
+| **Trigger force charge** | Charges from the grid and blocks discharge until you press it again or the bridge restarts. While an *automatic* force charge runs the button is disabled, because that one ends by itself |
 | **Clear SMA error (Reset)** | Sends a discharge voltage limit of 0 V for 5.5 seconds, imitating a battery disconnect, to clear a latched inverter fault |
 
 ## Reference
@@ -234,7 +234,7 @@ Values out of range are refused, and so are voltage thresholds in the wrong orde
 | `/api/logs/download?file=` | The whole file |
 | `/api/logs/graph?file=` | A day's CSV, thinned to about 300 points |
 | `/api/coredump/summary`, `/api/coredump` | Details of the last crash, if there was one |
-| `POST /toggleMaint` | **Turns manual force charge on or off** |
+| `POST /forceCharge/on`, `POST /forceCharge/off` | **Starts or stops manual force charge** |
 | `POST /resetSMA` | **Runs the inverter reset** described above |
 | `/save` | **Changes settings.** Used by the Configuration page |
 
@@ -247,7 +247,8 @@ Values out of range are refused, and so are voltage thresholds in the wrong orde
 |---|---|
 | "Waiting for BMS data" | RS485 `A`/`B` swapped, or a missing ground |
 | Dashboard works, inverter sees no battery | CAN ground on pin 2, termination at both ends, inverter battery type |
-| Values don't change, or vanish after a reload | The BMS link is lost. Look for `Data stale` in the log |
+| Grey numbers and a red banner | The banner says which link is lost: the BMS or the bridge itself |
+| Firmware is never confirmed | The log line `Firmware NOT confirmed` names what is missing: WiFi, BMS data or the inverter |
 | Charge limit is 0 A | A cell is at Max Charge Vpc, or BMS data is stale. The log says which |
 | Charge limit is lower than expected | The highest cell is in the taper, the cells are uneven (Cell Spread card), or force charge is on |
 | Battery won't discharge | Force charge is on, or a cell is at Min Discharge Vpc |

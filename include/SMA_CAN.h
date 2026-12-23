@@ -14,6 +14,8 @@ public:
 
     void setDebugCallback(LogSink cb);
     void checkBusHealth();
+    // Whether another node acknowledged a frame since the last call.
+    bool takeTxAck();
     void readMessages(DashboardData &dashboardOut);
     void sendStatus(const SMAFrames::SMATxData &data);
 

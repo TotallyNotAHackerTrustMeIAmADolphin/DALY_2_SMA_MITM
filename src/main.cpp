@@ -10,6 +10,7 @@
 #include "DashboardData.h"
 #include "CellSmoother.h"
 #include "ScalarSmoother.h"
+#include "RollbackConfirm.h"
 #include "StatusFrame.h"
 #include "BmsEvents.h"
 #include "DalyRS485.h"
@@ -60,8 +61,9 @@ ScalarSmoother packVoltageSmoother;
 ScalarSmoother packCurrentSmoother;
 
 // Cross-task control state, guarded by dataMutex like currentData/cfg -
-// see StatusFrame::BmsLink / UiCommands for who writes what.
+// see StatusFrame::BmsLink / CanLink / UiCommands for who writes what.
 StatusFrame::BmsLink bmsLink;
+StatusFrame::CanLink canLink;
 StatusFrame::UiCommands uiCommands;
 
 // How long each dataMutex/netOutMutex user waits before giving up. Every
@@ -130,12 +132,12 @@ void netLog(const char *format, ...)
 void netLogLine(const char *line) { netLog("%s", line); }
 
 // SSE telemetry push, serialized with netLog's network sinks (netOutMutex).
-void pushTelemetry(const DashboardData &data)
+void pushTelemetry(const DashboardData &data, const TelemetryJson::LiveStatus &live)
 {
   if (!netReady)
     return;
   if (MutexLock lock{netOutMutex, kNetOutLockTimeout})
-    webUI.broadcastTelemetry(data);
+    webUI.broadcastTelemetry(data, live);
 }
 
 // --- UI EVENT HANDLER ---
@@ -143,33 +145,20 @@ void pushTelemetry(const DashboardData &data)
 // 200/503.
 bool handleUIAction(UiAction action)
 {
-  bool applied = false, maintOn = false;
+  bool applied = false;
   if (MutexLock lock{dataMutex, kUiLockTimeout})
   {
     applied = true;
-    switch (action)
-    {
-    case UiAction::ToggleMaint:
-      uiCommands.manualMaintForce = !uiCommands.manualMaintForce;
-      maintOn = uiCommands.manualMaintForce;
-      break;
-    case UiAction::ResetSma:
-      // 0 = "not armed yet": canTask starts the hold from the first status
-      // frame it actually sends with the reset (DVL 0), so a request made
-      // while the BMS is still silent isn't consumed by the wait.
-      uiCommands.resetHoldStartMs = 0;
-      uiCommands.resetRequested = true;
-      break;
-    }
+    StatusFrame::applyUiAction(uiCommands, action);
   }
 
-  const char *name = action == UiAction::ToggleMaint ? "toggleMaint" : "resetSMA";
+  const char *name = action == UiAction::ResetSma ? "Cluster reset" : "Manual Force Charge";
   if (!applied)
     netLog("[USER] %s ignored: state busy\n", name);
-  else if (action == UiAction::ToggleMaint)
-    netLog("[USER] Manual Force Charge: %s\n", maintOn ? "ON" : "OFF");
-  else
+  else if (action == UiAction::ResetSma)
     netLog("[USER] Manual Cluster Reset Triggered.\n");
+  else
+    netLog("[USER] Manual Force Charge: %s\n", action == UiAction::ForceChargeOn ? "ON" : "OFF");
   return applied;
 }
 
@@ -254,8 +243,6 @@ static void pollCells(BmsPollState &st)
   if (r.reseeded)
     netLog("[BMS] Cell filter seeded from current reading (window %d samples)\n", st.vSamples);
 
-  DashboardData broadcastCopy;
-  bool stored = false;
   if (MutexLock lock{dataMutex, kBmsCellStoreLockTimeout})
   {
     currentData.avgCellVoltage = r.avgV;
@@ -270,12 +257,31 @@ static void pollCells(BmsPollState &st)
     currentData.cellVoltages.assign(r.smoothedV, r.smoothedV + r.cells);
     bmsLink.lastCellMs = millis();
     bmsLink.haveCellData = true;
-    broadcastCopy = currentData; // pushed outside the lock
-    stored = true;
   }
+}
 
-  if (stored)
-    pushTelemetry(broadcastCopy);
+// Dashboard push, once per cycle even when the reads failed or none ever
+// worked, so the page sees the limits drop to 0 A and how old the values
+// are, and can tell a silent BMS from a dead bridge (#139).
+static void pushLiveData()
+{
+  DashboardData copy;
+  TelemetryJson::LiveStatus live;
+  if (MutexLock lock{dataMutex, kBmsStoreLockTimeout})
+  {
+    copy = currentData;
+    uint32_t now = millis();
+    live.ready = bmsLink.ready();
+    live.fresh = bmsLink.fresh(now, cfg.bmsTimeout);
+    live.ageS = bmsLink.ageMs(now) / 1000;
+    live.manualForce = uiCommands.manualMaintForce;
+    // canTask may be a tick behind; decide() gives 0 A for stale data.
+    if (!live.fresh)
+      copy.requestedCurrent = 0.0f;
+  }
+  else
+    return;
+  pushTelemetry(copy, live); // outside the lock
 }
 
 // The BMS's own hardware protection state. Edge-triggered logging only, so
@@ -347,6 +353,7 @@ void bmsTask(void *pvParameters)
     pollBasicInfo(st);
     vTaskDelay(pdMS_TO_TICKS(kInterFrameGapMs));
     pollCells(st);
+    pushLiveData();
     vTaskDelay(pdMS_TO_TICKS(kInterFrameGapMs));
     pollMosfet(st);
     vTaskDelay(pdMS_TO_TICKS(kInterFrameGapMs));
@@ -524,6 +531,7 @@ static void applyDecision(const StatusFrame::Decision &dec)
   {
     currentData.maintenanceActive = dec.values.maintenanceActive;
     currentData.forceCharge = dec.values.maintenanceActive;
+    currentData.autoForce = dec.autoMaint;
     currentData.isResetting = dec.values.isResetting;
     currentData.derateFactor = dec.derateFactor;
     currentData.requestedCurrent = dec.values.ccl / 10.0f;
@@ -572,8 +580,16 @@ void canTask(void *pvParameters)
     if (canRx.due(now))
     {
       inverter.checkBusHealth();
+      bool txAck = inverter.takeTxAck();
       if (MutexLock lock{dataMutex, kCanRxLockTimeout})
+      {
         inverter.readMessages(currentData);
+        if (txAck)
+        {
+          canLink.haveTxAck = true;
+          canLink.lastTxAckMs = millis();
+        }
+      }
     }
 
     if (smaTx.due(now))
@@ -692,10 +708,14 @@ void loop()
   if (confirmCheck.due(millis()))
   {
     bool wifiUp = WiFi.status() == WL_CONNECTED;
-    bool bmsUp = false;
+    bool bmsUp = false, canUp = false; // stay false if the lock is busy: retried next second
     if (MutexLock lock{dataMutex, kLoopLockTimeout})
-      bmsUp = bmsLink.ready(); // else bmsUp stays false, retried next second
-    Diagnostics::confirmImageIfReady(wifiUp, bmsUp);
+    {
+      uint32_t now = millis(); // under the lock, so no stamp is newer
+      bmsUp = bmsLink.fresh(now, RollbackConfirm::kBmsMaxAgeS);
+      canUp = canLink.up(now);
+    }
+    Diagnostics::confirmImageIfReady(wifiUp, bmsUp, canUp);
   }
 
   if (health.due(millis()))

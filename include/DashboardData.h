@@ -51,7 +51,8 @@ struct DashboardData {
     float packSOC = 0.0f;
     float requestedCurrent = 0.0f;
     const char *smaChargeMode = "Unknown";
-    bool forceCharge = false;
+    bool forceCharge = false; // manual or automatic, like maintenanceActive
+    bool autoForce = false;   // the automatic one alone (#141)
     bool maintenanceActive = false;
     bool isResetting = false;
     bool gridPresent = false;

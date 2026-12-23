@@ -344,22 +344,47 @@ static void test_dcl_degenerate_taper_guard(void)
     TEST_ASSERT_EQUAL(150, calculateDCL(cfg, v, v, 0, true, false));
 }
 
-static void test_ccl_clamp_when_trickle_exceeds_max(void)
+// A maximum below the trickle/limp floor wins on every branch (#140):
+// full current, taper, gate, and with the spread fully derated.
+static void test_ccl_never_above_max_when_trickle_exceeds_max(void)
 {
-    // trickleA(50) > maxChargeA(10): target = 50 + 0.5*(10-50) = 30, but
-    // fmaxf(target, trickleA) clamps back up to 50 -> 500.
-    cfg.trickleA.setUnchecked(50.0f);
-    cfg.maxChargeA.setUnchecked(10.0f);
-    TEST_ASSERT_EQUAL(500, calculateCCL(cfg, 3.35f, 3.35f, 0, true, false));
+    TEST_ASSERT_TRUE(cfg.trickleA.set(50.0));
+    const float volts[] = {3.2f, 3.35f, 3.4f, 3.45f};
+    const float maxima[] = {10.0f, 0.0f};
+    for (float maxA : maxima)
+    {
+        TEST_ASSERT_TRUE(cfg.maxChargeA.set(maxA));
+        for (float v : volts)
+        {
+            TEST_ASSERT_EQUAL((int)(maxA * 10), calculateCCL(cfg, v, v, 0, true, false));
+            TEST_ASSERT_EQUAL((int)(maxA * 10), calculateCCL(cfg, v, v, 150, true, false));
+        }
+    }
+    // Degenerate taper span returns the floor directly.
+    TEST_ASSERT_TRUE(cfg.maxChargeA.set(10.0));
+    cfg.cvStartTaper.setUnchecked(3.4f);
+    cfg.cvHighAlarmGate.setUnchecked(3.4f);
+    TEST_ASSERT_EQUAL(100, calculateCCL(cfg, 3.41f, 3.39f, 0, true, false));
 }
 
-static void test_dcl_clamp_when_limp_exceeds_max(void)
+static void test_dcl_never_above_max_when_limp_exceeds_max(void)
 {
-    // limpDischargeA(100) > maxDischargeA(20): target = 100 + 0.5*(20-100)
-    // = 60, but fmaxf(target, limpDischargeA) clamps back up to 100 -> 1000.
-    cfg.limpDischargeA.setUnchecked(100.0f);
-    cfg.maxDischargeA.setUnchecked(20.0f);
-    TEST_ASSERT_EQUAL(1000, calculateDCL(cfg, 3.15f, 3.15f, 0, true, false));
+    TEST_ASSERT_TRUE(cfg.limpDischargeA.set(100.0));
+    const float volts[] = {3.3f, 3.15f, 3.1f, 3.05f};
+    const float maxima[] = {20.0f, 0.0f};
+    for (float maxA : maxima)
+    {
+        TEST_ASSERT_TRUE(cfg.maxDischargeA.set(maxA));
+        for (float v : volts)
+        {
+            TEST_ASSERT_EQUAL((int)(maxA * 10), calculateDCL(cfg, v, v, 0, true, false));
+            TEST_ASSERT_EQUAL((int)(maxA * 10), calculateDCL(cfg, v, v, 150, true, false));
+        }
+    }
+    TEST_ASSERT_TRUE(cfg.maxDischargeA.set(20.0));
+    cfg.cvStartDTaper.setUnchecked(3.1f);
+    cfg.cvLowAlarmGate.setUnchecked(3.1f);
+    TEST_ASSERT_EQUAL(200, calculateDCL(cfg, 3.09f, 3.11f, 0, true, false));
 }
 
 static void test_ccl_rounding_artifact(void)
@@ -620,8 +645,8 @@ int main(int, char **)
     RUN_TEST(test_ccl_equal_gate_and_taper_still_trickle);
     RUN_TEST(test_ccl_degenerate_taper_guard);
     RUN_TEST(test_dcl_degenerate_taper_guard);
-    RUN_TEST(test_ccl_clamp_when_trickle_exceeds_max);
-    RUN_TEST(test_dcl_clamp_when_limp_exceeds_max);
+    RUN_TEST(test_ccl_never_above_max_when_trickle_exceeds_max);
+    RUN_TEST(test_dcl_never_above_max_when_limp_exceeds_max);
     RUN_TEST(test_ccl_rounding_artifact);
     RUN_TEST(test_fresh_at_boot_time_zero);
     RUN_TEST(test_nan_voltage_is_zero);

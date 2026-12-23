@@ -9,7 +9,9 @@
 #include "StatusFrame.h"
 #include "GlideslopeFixture.h"
 
+using StatusFrame::applyUiAction;
 using StatusFrame::BmsLink;
+using StatusFrame::UiAction;
 using StatusFrame::ControlState;
 using StatusFrame::Decision;
 using StatusFrame::UiCommands;
@@ -326,6 +328,60 @@ static void test_manual_force_overrides(void)
     TEST_ASSERT_TRUE(d.values.maintenanceActive);
 }
 
+// Manual force charge switched on or off while the automatic one runs
+// (#141): it neither ends the automatic one nor outlives being off.
+static void test_manual_force_during_automatic(void)
+{
+    Harness h;
+    DashboardData low = freshData(), ok = freshData();
+    low.minCellVoltage = cfg.cvMaintStart - 0.01f;
+    ok.minCellVoltage = cfg.cvMaintStop + 0.01f;
+
+    TEST_ASSERT_TRUE(h.tick(low, freshLink(1000), 1000).values.maintenanceActive);
+    applyUiAction(h.ui, UiAction::ForceChargeOff); // must not switch it on
+    Decision d = h.tick(low, freshLink(1250), 1250);
+    TEST_ASSERT_TRUE(d.values.maintenanceActive);
+    TEST_ASSERT_TRUE(d.autoMaint);
+    d = h.tick(ok, freshLink(1500), 1500);
+    TEST_ASSERT_FALSE(d.values.maintenanceActive);
+    TEST_ASSERT_FALSE(d.autoMaint);
+
+    applyUiAction(h.ui, UiAction::ForceChargeOn); // runs until switched off
+    applyUiAction(h.ui, UiAction::ForceChargeOn); // a double press changes nothing
+    d = h.tick(ok, freshLink(1750), 1750);
+    TEST_ASSERT_TRUE(d.values.maintenanceActive);
+    TEST_ASSERT_FALSE(d.autoMaint);
+    applyUiAction(h.ui, UiAction::ForceChargeOff);
+    TEST_ASSERT_FALSE(h.tick(ok, freshLink(2000), 2000).values.maintenanceActive);
+}
+
+// --- Link freshness helpers ---
+
+static void test_bms_link_fresh_and_age(void)
+{
+    BmsLink l;
+    TEST_ASSERT_FALSE(l.fresh(1000, 60)); // never read
+    l = freshLink(1000);
+    l.lastCellMs = 5000;
+    TEST_ASSERT_TRUE(l.fresh(61000, 60));
+    TEST_ASSERT_FALSE(l.fresh(61001, 60)); // the older read counts
+    TEST_ASSERT_EQUAL(60001, l.ageMs(61001));
+    l = freshLink(0xFFFFFF00u);
+    TEST_ASSERT_TRUE(l.fresh(0x100u, 60)); // across millis() wraparound
+    TEST_ASSERT_EQUAL(0x200u, l.ageMs(0x100u));
+}
+
+// "Working now", not "worked once since boot" (#142).
+static void test_can_link_up_only_with_recent_ack(void)
+{
+    StatusFrame::CanLink c;
+    TEST_ASSERT_FALSE(c.up(1000));
+    c.haveTxAck = true;
+    c.lastTxAckMs = 1000;
+    TEST_ASSERT_TRUE(c.up(6000));
+    TEST_ASSERT_FALSE(c.up(6001));
+}
+
 static void test_maintenance_cvl_is_fixed_560_not_cvmaxcharge(void)
 {
     // With cvMaxCharge changed so cvMaxCharge*16*10 != 560, the maintenance
@@ -639,6 +695,9 @@ int main(int, char **)
     RUN_TEST(test_auto_maint_starts_on_weak_cell_even_when_pack_average_is_high);
     RUN_TEST(test_auto_maint_never_starts_with_zero_min_cell);
     RUN_TEST(test_manual_force_overrides);
+    RUN_TEST(test_manual_force_during_automatic);
+    RUN_TEST(test_bms_link_fresh_and_age);
+    RUN_TEST(test_can_link_up_only_with_recent_ack);
     RUN_TEST(test_maintenance_cvl_is_fixed_560_not_cvmaxcharge);
     RUN_TEST(test_maintenance_cvl_capped_by_lowered_cvmaxcharge);
     RUN_TEST(test_derate_factor_applied_once_ccl_at_spread_midpoint_is_half);

@@ -91,7 +91,7 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
 |---|---|
 | `bmsTask` (core 0) | Polls the Daly BMS over RS485 every ~2.4s, feeds `CellSmoother`, stores under `dataMutex`. |
 | `canTask` (core 1) | Every 250ms: under `dataMutex`, calls `decide()`, writes `Decision` back; **outside** the lock, `inverter.sendStatus()` if `sendFrames`, then logs one-shot events. Also CAN RX/bus health every 50ms. |
-| `loop()` (core 1) | OTA, SD telemetry every 10s, boot diagnostics, 10-min health log. |
+| `loop()` (core 1) | OTA, SD telemetry every 10s, 10-min health log. |
 | `async_tcp` | Async Web Server + SSE. |
 | SD writer task | Queue-fed CSV/log writer (`SDLogger`). |
 | WiFi event task | Records transitions into the WiFi event latch; no logging/I/O itself. |
@@ -158,20 +158,19 @@ lock-free exception.
 
 ## Engineering conventions
 
-- Prioritize technical accuracy and directness over conversational filler;
-  if a proposed change is technically flawed, say so and explain why.
-- Keep responses focused on code/logs/logic.
+- If a proposed change is technically flawed, say so and explain why.
 
-### Model split: plan and review with the expensive model, delegate grunt work to cheap models
+### Model split: plan and review in the main session, delegate large mechanical work
 
-- **Planning, briefs, review: the most capable model** (the main session,
-  currently Fable-class). Investigation, root-causing, deciding what to
+- **Planning, briefs, review: the most capable model** (the main session).
+  Investigation, root-causing, deciding what to
   change, writing the worker briefs, and reviewing the workers' diffs before
   anything is committed all stay here. Don't delegate judgment.
-- **Grunt work: cheap subagents** (Sonnet-class, `model: "sonnet"`).
-  Well-specified edits, builds, running tests, scraping logs, mechanical
-  verification, worktree builds of each PR tip. Dispatch independent
-  workers in parallel, in one message.
+- **Grunt work: subagents on a cheaper model** (`model: "sonnet"`), when it
+  splits into sizeable independent pieces: worktree builds of several PR tips,
+  a wide log scrape, the same mechanical edit across many modules. Dispatch
+  those in parallel, in one message. Do anything that takes a handful of tool
+  calls directly, such as a small edit, one build or one test run.
 - **Review: the capable model again.** Read the worker's diff yourself (or
   spawn `model: "fable"` reviewers by angle for a big diff) and verify each
   finding against the code before acting on it. Workers report; they don't
@@ -211,5 +210,6 @@ Default five-role vocabulary (`needs-triage`, `needs-info`,
 
 ### Domain docs
 
-Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. See
+Single-context: `docs/adr/` plus one `CONTEXT.md` at the repo root, which is
+created when first needed and may not exist yet. See
 `docs/agents/domain.md`.

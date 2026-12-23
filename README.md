@@ -1,103 +1,283 @@
+# Daly → SMA CAN bridge
 
+**Let your weakest cell set the current limit, not a guessed state of charge.**
 
-***
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Built with PlatformIO](https://img.shields.io/badge/built%20with-PlatformIO-orange)](https://platformio.org/)
 
-# 🔋 SMA Sunny Island & Daly BMS: Active CAN Bridge (Pro-Edition)
+ESP32 firmware that sits between a **Daly Smart BMS** (RS485) and an **SMA Sunny
+Island** battery inverter (CAN). It reads every cell in a 16S LiFePO4 pack, works
+out how much current the pack can take right now, and tells the inverter four
+times a second. It runs on a LilyGO T-CAN485 board and has its own web dashboard.
 
-An industrial-grade, dual-core ESP32 appliance designed to bridge a **Daly Smart BMS (RS485)** and an **SMA Sunny Island Cluster (CAN)**. 
+![Dashboard with pack values, the charge limit, all 16 cell voltages and the live log](docs/images/dashboard.png)
 
-Unlike standard bridges that rely on the BMS's often inaccurate Pack SOC calculation, this bridge fetches **high-resolution individual cell voltages** and uses them to drive a real-time, mathematically smoothed **Charge/Discharge Glideslope**. 
+<sub>The real dashboard, showing simulated data.</sub>
 
-Built for the **LilyGO T-CAN485** board, this firmware utilizes true FreeRTOS multithreading to ensure a lightning-fast Web UI, rock-solid 250ms CAN heartbeats, and uninterrupted background RS485 polling.
+> [!WARNING]
+> This firmware controls high-power charging and discharging of a real battery.
+> The default limits (250 A charge, 500 A discharge) suit one particular pack,
+> **not yours**. Read [Safety](#safety) before you connect the inverter.
 
----
+## Why
 
-## ✨ Key Features
+A pack is only as full as its fullest cell. A limit based on state of charge can't
+see that cell: it moves in coarse steps and drifts, while a single cell runs into
+overvoltage and the BMS disconnects the whole pack under load.
 
-*   **⚡ Cell-Driven Glideslope:** Calculates Charge Current Limits (CCL) and Discharge Current Limits (DCL) based strictly on the **Highest** and **Lowest** individual cells, instantly throttling the inverter if a single cell runs away.
-*   **🧠 Dual-Core RTOS Architecture:** Core 0 handles the slow RS485 BMS serial polling. Core 1 strictly handles the high-speed SMA CAN protocol and Async Web Server. Zero lag, zero dropped CAN frames.
-*   **🌐 Modern Web Dashboard:** View live pack stats, SMA operating states, and a dynamic 16-cell voltage grid (with the highest and lowest cells auto-highlighted) from any browser.
-*   **❄️ Winter Maintenance Mode:** Automatically detects dangerously low cell voltages during dark winter weeks and spoofs a 2% SOC to force the SMA Sunny Island to pull from the grid.
-*   **🛡️ "Nuclear" Bus-Off Recovery:** Includes deep ESP-IDF workarounds. If the CAN cable is unplugged, the system gracefully suspends the driver instead of crashing, and auto-recovers the second the cable is reattached.
-*   **📡 Live Web Console:** Stream live diagnostic data and state changes to the dashboard's browser-based console via Server-Sent Events, with SD-backed history browsing and download through the `/api/logs/*` routes.
-*   **💾 SD Card Logging & Graphs:** Every telemetry sample and system event is written to a daily-rotated CSV/log file on an onboard microSD card. Browse and view historical logs, download a full file, or chart Pack Voltage, SOC, Current, and Cell Voltage trends over time, all from the web UI.
-*   **🩺 BMS Protection Visibility:** Polls the Daly BMS's own hardware protection state (charge/discharge MOSFET on/off, cell/pack overvoltage alarm bits) independently of the glideslope math, and logs it the moment it changes — so if the BMS itself cuts the pack off, you have a timestamped record to line up against the inverter's own event log instead of just inferring it from a voltage glitch.
+This bridge ignores state of charge when it sets limits. The **highest** cell
+limits charging and the **lowest** cell limits discharging, along a smooth curve
+called the *glideslope*:
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/glideslope-dark.svg">
+  <img alt="Charge limit: 250 A up to 3.375 V, tapering to 2 A at 3.425 V, and 0 A from 3.450 V. Discharge limit: 500 A down to 3.100 V, tapering to 15 A at 3.065 V, and 0 A from 3.000 V down." src="docs/images/glideslope-light.svg">
+</picture>
 
-## 🛠️ Hardware Requirements
+Two more details make it work on a real pack:
 
-1.  **Microcontroller:** [LilyGO T-CAN485](https://github.com/Xinyuan-LilyGO/T-CAN485) (ESP32 WROVER/WROOM based).
-2.  **Inverter:** SMA Sunny Island (Tested on 8.0H-13 Clusters).
-3.  **Battery/BMS:** Daly Smart BMS with RS485 / UART output.
-4.  **Storage (optional):** A FAT32-formatted microSD card in the T-CAN485's onboard slot, for telemetry/event logging. No extra wiring — it uses the board's built-in card reader. The bridge runs fine without one; logging is simply unavailable until a card is inserted.
+- **Spikes and noise are treated differently.** The taper uses a moving average,
+  so limits don't jitter. The trickle and 0 A steps use the latest raw reading, so
+  a cell that jumps is caught on the next poll, not when the average catches up.
+  [This decision came from a real incident.](docs/adr/0001-raw-vs-smoothed-cell-voltage.md)
+- **An uneven pack gets less current.** When the gap between the highest and lowest
+  cell passes 60 mV, both limits shrink, down to trickle and limp current at 150 mV.
 
-### 🔌 Wiring Guide
+## What you get
 
-**1. BMS RS485 (LilyGO Green Terminal -> Daly)**
-*   `A` -> Daly RS485 `A`
-*   `B` -> Daly RS485 `B`
-*   `GND` -> Daly `GND`
+- **Fails to zero.** If good BMS data stops, the last limits hold for up to 60 s (you
+  can change this), then both drop to 0 A. Nothing is sent to the inverter until the
+  BMS has delivered real data.
+- **Winter force charge.** If any cell sags too low, the bridge blocks discharge and
+  reports 2 % state of charge, so the Sunny Island charges from the grid. You can
+  also start it by hand, but then **you must stop it by hand** too.
+- **Live dashboard.** Pack values, all 16 cells and an event log, in any browser.
+- **History on SD card.** A CSV row every 10 seconds plus an event log, one file of
+  each per day, to view, graph or download from the browser.
+- **BMS protection log.** MOSFET states and alarms are recorded when they change, to
+  compare with the inverter's own event log after a fault.
+- **Self-recovery.** The CAN driver restarts itself after a bus fault. An OTA update
+  that can't reach WiFi or the BMS is rolled back on the next reset.
+- **Tested logic.** The limit math and both protocols have unit tests that run on
+  your computer, with address and undefined-behaviour sanitizers on.
 
-**2. SMA CAN (LilyGO Green Terminal -> SMA RJ45)**
-*   `H` -> SMA Pin 4 (CAN High)
-*   `L` -> SMA Pin 5 (CAN Low)
-*   `GND` -> SMA Pin 3 (CAN GND)
-> ⚠️ **CRITICAL:** You *must* connect the CAN Ground. The LilyGO uses an isolated CAN transceiver. Without a shared ground, the signals will float and the SMA will reject the data. Also, ensure the **120-ohm DIP switch** on the LilyGO board is turned **ON**.
+![Graphs of pack current against the requested limit, and of the lowest and highest cell over one day](docs/images/graphs.png)
 
----
+<sub>A simulated sunny day, using the firmware's own limit code. The charge limit
+falls as the highest cell nears its target, and the pack current follows it down.</sub>
 
-## 🚀 Installation & Setup
+## How it works
 
-This project is built using [PlatformIO](https://platformio.org/).
+```mermaid
+flowchart LR
+    BMS["Daly Smart BMS<br/>16 cells"] -- "RS485, 9600 baud<br/>about every 2.4 s" --> C0
+    subgraph ESP["LilyGO T-CAN485 (ESP32)"]
+        C0["Core 0<br/>read and smooth"] --> C1["Core 1<br/>work out limits"]
+        C1 --> LOG["Dashboard<br/>and SD log"]
+    end
+    C1 -- "CAN, 500 kbit/s<br/>every 250 ms" --> SI["SMA Sunny Island"]
+    SI -- "mode, grid state" --> C1
+```
 
-### 1. Configure Wi-Fi & Network
-For security, Wi-Fi credentials and your network layout are intentionally excluded from the codebase — everything lives in one gitignored file.
-1. Navigate to the `include/` directory.
-2. Rename `secrets_example.h` to `secrets.h`.
-3. Open `secrets.h` and enter your Wi-Fi SSID/Password, and (optional but recommended) adjust the static IP block (`local_IP`, `gateway`, `subnet`, DNS) to match your network.
+BMS polling and the inverter link run on separate cores, so waiting for the BMS
+doesn't hold up the inverter. Both start before WiFi does, and keep working without it.
 
-### 2. Flash the Board
-Plug the LilyGO T-CAN485 into your computer via USB and flash the USB environment: `pio run -e lilygo-t-can485-usb -t upload` (in the PlatformIO sidebar: *lilygo-t-can485-usb → Upload*). The default environment uploads over the network, so the plain **Upload** button won't work for the first flash.
-*(Note: Subsequent updates can be flashed Over-The-Air (OTA) with the default environment, `pio run -t upload`, without plugging in the device — `upload_port` is derived automatically from the `local_IP` you set in `secrets.h`.)*
+## Hardware
 
----
+| Part | Notes |
+|---|---|
+| [LilyGO T-CAN485](https://github.com/Xinyuan-LilyGO/T-CAN485) | ESP32 with CAN, RS485 and a microSD slot |
+| SMA Sunny Island | Used with an 8.0H-13 cluster, set up for a lithium battery with an external BMS |
+| Daly Smart BMS with RS485 | **16S LiFePO4 only.** The cell count is fixed in the firmware |
+| microSD card, FAT32 | Optional, for logs and graphs. Insert it before power-up |
 
-## 🎛️ The Glideslope Philosophy
+### Wiring
 
-Many standard BMS units report SOC in rigid 1% steps, which causes the inverter to suddenly jerk its current limits by 20A-50A at a time. This bridge completely ignores the BMS's SOC for control logic.
+| T-CAN485 | Connects to |
+|---|---|
+| RS485 `A` / `B` / `GND` | Daly RS485 `A` / `B` / `GND` |
+| CAN `H` | Sunny Island ComSync RJ45, **pin 4** (CAN-High) |
+| CAN `L` | Sunny Island ComSync RJ45, **pin 5** (CAN-Low) |
+| CAN `GND` | Sunny Island ComSync RJ45, **pin 2** (ground) |
 
-Instead, you define **Cell Voltage Setpoints** in the Web UI:
-1.  **Bulk Phase:** Full speed charging (`Max Charge Amps`) until the highest cell hits the **Start Taper Vpc**.
-2.  **Taper Phase:** As the highest cell voltage continues to rise, the bridge linearly reduces the current limit, drawing a smooth downward slope.
-3.  **Trickle Phase:** Once **Target Trickle Vpc** is reached, current locks to **Trickle Amps** (e.g., 2.0A) to hold the pack steady while passive balancers burn off the top cells.
-4.  **Brick Wall:** At **Max Charge Vpc**, the bridge requests 0A.
+Pin numbers are from [SMA's manual](https://manuals.sma.de/SI-13/en-US/1414285707.html);
+check the one for your model. Don't leave out the ground wire. The CAN bus needs a
+terminator at **each end**: SMA fits one in the ComSyncOut socket. At the bridge end,
+turn on the board's 120 Ω switch, or fit a resistor if yours has none.
 
-The exact same math applies in reverse for discharging, using the **Lowest Cell** to smoothly taper household loads to 0A before the BMS is forced to trip its hardware emergency disconnect.
+## Get started
 
----
+You need [PlatformIO](https://platformio.org/install) and a USB cable.
 
-## 🖥️ Using the Web Dashboard
+**1. Add your network settings.** This file is ignored by git, so it stays private.
 
-Once booted, navigate to the device's IP address in your web browser (e.g., `http://<device-ip>`).
+```sh
+cp include/secrets_example.h include/secrets.h
+```
 
-All four tabs share the same navigation bar, so every page is reachable from every other page.
+Fill in the WiFi name and password, a free static IP address, and your network's
+gateway, subnet and DNS servers.
 
-*   **Dashboard Tab:** View live telemetry, the 16-cell grid, and the live SMA Inverter State. The live console at the bottom seeds itself with the tail of today's SD `.log` file on load, so a fresh page shows recent history instead of only events that happen to fire after you open it.
-    *   *SMA States:* `INIT`, `STARTUP`, `STANDBY`, `RUNNING`, `EMERGENCY` (Normal during glideslope limiting), `FAULT`.
-*   **Configuration Tab:** Adjust your glideslope voltage targets and current limits. Hitting "Save" instantly updates the running math and writes the values to the ESP32's non-volatile storage (NVS).
-*   **Logs Tab:** Lists every daily CSV/log file on the SD card. Pick one to view its recent content in-browser (capped at the last ~8KB so it stays fast on a big file, and reliably fits in memory), or hit Download to save the complete file.
-*   **Graphs Tab:** Pick a day's CSV file to chart Pack Voltage, State of Charge, Pack/Requested Current, and Min/Max Cell Voltage over that day — decimated server-side to a fixed number of points so it loads quickly regardless of file size. Hit Download to save that day's complete raw CSV.
+**2. Flash over USB.** The first flash has to be over USB.
 
----
+```sh
+pio run -e lilygo-t-can485-usb -t upload
+```
 
-## 👨‍💻 Diagnostics
+**3. Connect the BMS only.** Open `http://<the IP you chose>` and compare the cell
+voltages with a multimeter.
 
-If you need to debug the system, open the Dashboard tab in your browser: the live console at the bottom shows a real-time feed of configuration changes, inverter state shifts, and any RS485/CAN hardware fault recoveries via Server-Sent Events, seeded on load from the tail of today's SD `.log` file.
+**4. Set your own limits** on the Configuration page. Start well below what your
+cells, cables and fuses are rated for.
 
-For history beyond what's on screen, use the Logs tab (or the underlying `/api/logs/*` routes) to browse, tail-view, or download any day's full CSV/log file from the SD card.
+**5. Connect the CAN cable** and watch the first full charge and discharge.
 
----
+### Later updates
 
-## ⚠️ Disclaimer
-*This software interacts with high-energy battery systems and expensive inverter equipment. It is provided "as-is" without warranty of any kind. The authors are not responsible for any hardware damage, battery degradation, or fire hazards. Always test with conservative voltage setpoints during initial commissioning!*
+```sh
+pio run -t upload    # over WiFi, to the address in secrets.h
+```
+
+Two minutes after starting, new firmware is confirmed once WiFi is up and the BMS has
+been read. A reset before that boots the previous version. The check doesn't cover the
+inverter link, so look at that yourself. Wait for `[SYS] Firmware confirmed` in the log
+before you update again.
+
+## Settings
+
+Change these on the Configuration page. They apply at once and survive a restart.
+Values out of range are refused, and so are voltage thresholds in the wrong order.
+
+> [!IMPORTANT]
+> Trickle Amps and Limp Amps are floors. If you set a maximum below them, even to 0 A,
+> the floor still applies: 2 A charge and 15 A discharge by default. To allow less,
+> lower the floor as well.
+
+<details>
+<summary><b>All 17 settings and their defaults</b></summary>
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Charging** | | |
+| Max Charge Amps | 250 A | Highest charge current, but never less than Trickle Amps |
+| Start Taper Vpc | 3.375 V | Highest cell above this: current starts to fall |
+| Target Trickle Vpc | 3.425 V | Highest cell at this: trickle current only |
+| Trickle Amps | 2 A | Current left for balancing |
+| Max Charge Vpc | 3.450 V | Highest cell at this: 0 A. Also sets the pack voltage limit (× 16). Can't be set above 3.550 V |
+| **Winter force charge** | | |
+| Maint. Start Vpc | 3.030 V | Lowest cell below this: start charging from the grid |
+| Maint. Stop Vpc | 3.220 V | Lowest cell above this: stop. Doesn't stop a force charge started by hand |
+| Maintenance Amps | 20 A | Highest force-charge current. Never exceeds the normal charge limit |
+| **Discharging** | | |
+| Max Discharge Amps | 500 A | Highest discharge current, but never less than Limp Amps |
+| Start Taper Vpc (D) | 3.100 V | Lowest cell below this: current starts to fall |
+| Target Limp Vpc | 3.065 V | Lowest cell at this: limp current only |
+| Limp Amps | 15 A | Current left to keep essentials running |
+| Min Discharge Vpc | 3.000 V | Lowest cell at this: 0 A. Also sets the pack voltage limit (× 16) |
+| **Tuning** | | |
+| Voltage Window | 12 samples | Length of the moving average, about 29 s |
+| BMS timeout | 60 s | No complete BMS reading for this long: 0 A |
+| Cell spread: start derating | 60 mV | Gap at which limits start to shrink |
+| Cell spread: full derating | 150 mV | Gap at which only trickle and limp current remain. Keep it above the start value |
+
+</details>
+
+## Safety
+
+- **Keep the BMS protection on.** The bridge asks the inverter to slow down. Only the
+  BMS, fuses and contactors can disconnect the pack.
+- **A silent bridge doesn't send 0 A.** If it loses power, crashes or loses the CAN bus,
+  it sends nothing. Check what your inverter does when BMS messages stop.
+- **The dashboard can show old values.** When the BMS link is lost, the numbers freeze
+  and nothing on the page says so. The log shows `Data stale` once limits drop to 0 A.
+- **There is no temperature protection here.** The bridge reads no sensor and always
+  reports 22 °C to the inverter. Charging LiFePO4 below 0 °C damages it, so the BMS
+  must block that.
+- **There is no login.** Anyone on your network can change limits or flash firmware.
+  Use a trusted network and never expose the bridge to the internet.
+- **Cell limits assume LiFePO4** and a BMS overvoltage cutoff of 3.65 V.
+
+## Dashboard buttons
+
+| Button | What it does |
+|---|---|
+| **Trigger force charge** | Charges from the grid and blocks discharge until you press it again or the bridge restarts. If the button already says "Stop force charge" because an *automatic* charge is running, pressing it starts a manual one as well |
+| **Clear SMA error (Reset)** | Sends a discharge voltage limit of 0 V for 5.5 seconds, imitating a battery disconnect, to clear a latched inverter fault |
+
+## Reference
+
+<details>
+<summary><b>CAN frames</b></summary>
+
+11-bit identifiers, 500 kbit/s, little-endian.
+
+| ID | Direction | Content |
+|---|---|---|
+| `0x351` | to inverter | Charge voltage limit, charge current limit, discharge current limit, discharge voltage limit |
+| `0x355` | to inverter | State of charge (2 % during force charge), state of health (always 100 %) |
+| `0x356` | to inverter | Pack voltage, current, temperature (always 22.0 °C) |
+| `0x359` | to inverter | Force-charge flag |
+| `0x35E`, `0x35F` | to inverter | Identification, on every 11th cycle |
+| `0x300` | from inverter | Grid present |
+| `0x305` | from inverter | Charge mode |
+
+</details>
+
+<details>
+<summary><b>HTTP endpoints</b></summary>
+
+| Path | Returns |
+|---|---|
+| `/events` | Live values and log lines as server-sent events (`data`, `log`) |
+| `/api/logs/list` | Files on the SD card, as JSON |
+| `/api/logs/content?file=` | The last 8 KB of a file, for files up to 512 KB |
+| `/api/logs/download?file=` | The whole file |
+| `/api/logs/graph?file=` | A day's CSV, thinned to about 300 points |
+| `/api/coredump/summary`, `/api/coredump` | Details of the last crash, if there was one |
+| `POST /toggleMaint` | **Turns manual force charge on or off** |
+| `POST /resetSMA` | **Runs the inverter reset** described above |
+| `/save` | **Changes settings.** Used by the Configuration page |
+
+</details>
+
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+| Symptom | Check |
+|---|---|
+| "Waiting for BMS data" | RS485 `A`/`B` swapped, or a missing ground |
+| Dashboard works, inverter sees no battery | CAN ground on pin 2, termination at both ends, inverter battery type |
+| Values don't change, or vanish after a reload | The BMS link is lost. Look for `Data stale` in the log |
+| Charge limit is 0 A | A cell is at Max Charge Vpc, or BMS data is stale. The log says which |
+| Charge limit is lower than expected | The highest cell is in the taper, the cells are uneven (Cell Spread card), or force charge is on |
+| Battery won't discharge | Force charge is on, or a cell is at Min Discharge Vpc |
+| A full day's CSV won't open under Logs | It is over 512 KB. Use Download or Graphs |
+| "No log files found" | Insert the SD card, then restart the bridge |
+| Logs work, graphs stay empty | Your browser loads Chart.js from the internet, so it needs a connection |
+| Log times are off by hours | The time zone is Central European. Change `kTimeZone` in `src/main.cpp` |
+
+</details>
+
+## Development
+
+```sh
+pio run              # build
+pio test -e native   # unit tests, on your computer
+```
+
+> [!CAUTION]
+> Always include `-e native`. Tests must never be flashed onto a live bridge.
+
+The limit math is in [`include/Glideslope.h`](include/Glideslope.h), and what gets
+sent each cycle is decided in [`include/StatusFrame.h`](include/StatusFrame.h). Both
+are plain C++ with no hardware dependencies. [`CLAUDE.md`](CLAUDE.md) has the full
+module map and the rules every change must keep, and [`docs/adr/`](docs/adr/)
+explains the bigger decisions.
+
+Found a problem? Open an issue and attach that day's log and CSV.
+
+## License
+
+[GPL-3.0](LICENSE). Provided as is, without any warranty: you are responsible for
+your battery, your inverter and your house. This is an independent project, not
+affiliated with SMA, Daly or LilyGO.

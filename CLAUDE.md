@@ -59,6 +59,8 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
 - Maintenance mode (force charge) only caps the charge limit at `maintAmps`;
   it never raises it above the normal limit (cutoff, gate, taper, spread
   derating, `maxChargeA`).
+- No current limit ever exceeds `maxChargeA`/`maxDischargeA`: the
+  trickle/limp floor is capped at the maximum (#140).
 - Every current limit goes through `toDeciAmps()`; CVL/DVL through
   `toDeciVolts()` — floor at 0, saturate at 65535, map NaN/negative to 0,
   never a bare `(uint16_t)` cast.
@@ -102,7 +104,7 @@ BMS/CAN start first so the SMA isn't left without frames while WiFi
 connects.
 
 **Shared state:** `currentData` (`DashboardData`), `cfg` (`SystemConfig`),
-`bmsLink` and `uiCommands` (written by `handleUIAction`, read by
+`bmsLink`, `canLink` and `uiCommands` (written by `handleUIAction`, read by
 `canTask`) are guarded by `dataMutex`. The WiFi event latch is the
 lock-free exception.
 
@@ -125,7 +127,7 @@ lock-free exception.
 - `TelemetrySchema.h` — ordered CSV column table — `test_telemetryschema/`
 - `TelemetryJson.h` — SSE JSON via `BoundedWriter`, capped at `kPackCells` — `test_telemetryjson/`
 - `SDLogger.cpp` — SD writer task; access via `sdMutex_`, never held for a whole file (downloads, graph and tail reads lock per chunk/batch, #135); decimation in `CsvDecimation.h`
-- `WebDashboard.cpp` — `ESPAsyncWebServer` routes, SSE, `/toggleMaint`/`/resetSMA`, `/api/logs/*` (guarded by `findLogFile()`); `saveConfig()` uses `ConfigForm`/`ConfigStore`
+- `WebDashboard.cpp` — `ESPAsyncWebServer` routes, SSE, `/forceCharge/on|off`/`/resetSMA`, `/api/logs/*` (guarded by `findLogFile()`); `saveConfig()` uses `ConfigForm`/`ConfigStore`
 - `Diagnostics.cpp` — boot diagnostics, health log, OTA rollback, coredump routes (below)
 - `pin_config.h` — LilyGO T-CAN485 pin map (`5V_EN` driven high for RS485/CAN)
 - `main.cpp` — wiring: WiFi/NTP/OTA setup, two-core task split, `netLog`, mutex timeouts
@@ -143,7 +145,8 @@ lock-free exception.
   fails CRC. Keep every deployed build's ELF.
 - **OTA rollback:** see `docs/adr/0002-...md`. While pending, a second OTA
   is refused - wait for `[SYS] Firmware confirmed ...`, or reboot to roll
-  back. Only works if the bootloader was USB-flashed from a
+  back. Confirmation needs WiFi, fresh BMS data and a recently acknowledged
+  CAN frame, so the inverter must be on (#142). Only works if the bootloader was USB-flashed from a
   rollback-enabled core.
 - **Health:** every 10 min, `logHealth()` samples heap, per-task stack
   (`loop`/`BMS_Task`/`CAN_Task`/`SD_LogTask`/`async_tcp`/`arduino_events`),

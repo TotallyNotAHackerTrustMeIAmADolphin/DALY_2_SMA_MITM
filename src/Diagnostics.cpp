@@ -203,7 +203,7 @@ void Diagnostics::readCoreDump(CoreDumpInfo &out)
     snprintf(out.elfSha, sizeof(out.elfSha), "%.16s", (const char *)summary.app_elf_sha256);
 }
 
-void Diagnostics::confirmImageIfReady(bool wifiUp, bool bmsUp)
+void Diagnostics::confirmImageIfReady(bool wifiUp, bool bmsUp, bool canUp)
 {
     static RollbackConfirm::State st;
     if (st.imageConfirmed) // already confirmed: nothing left to check, ever
@@ -213,18 +213,19 @@ void Diagnostics::confirmImageIfReady(bool wifiUp, bool bmsUp)
     esp_ota_get_state_partition(esp_ota_get_running_partition(), &otaState);
     bool imagePendingVerify = (otaState == ESP_OTA_IMG_PENDING_VERIFY);
 
-    RollbackConfirm::Action action = RollbackConfirm::decide(st, wifiUp, bmsUp, millis(), imagePendingVerify);
+    RollbackConfirm::Action action = RollbackConfirm::decide(st, wifiUp, bmsUp, canUp, millis(), imagePendingVerify);
 
     if (action.confirmNow)
     {
         esp_err_t err = esp_ota_mark_app_valid_cancel_rollback();
-        logTo(debugCb, "[SYS] Firmware confirmed after %lus uptime with WiFi up and BMS data flowing (rollback cancelled): %s\n",
+        logTo(debugCb, "[SYS] Firmware confirmed after %lus uptime with WiFi, BMS and CAN up (rollback cancelled): %s\n",
               millis() / 1000, esp_err_to_name(err));
     }
     else if (action.logNotConfirmed)
     {
-        logTo(debugCb, "[SYS] Firmware NOT confirmed at %lus: %s%s- a reset now boots the previous firmware\n",
-              millis() / 1000, wifiUp ? "" : "WiFi down ", bmsUp ? "" : "no BMS data ");
+        logTo(debugCb, "[SYS] Firmware NOT confirmed at %lus: %s%s%s- a reset now boots the previous firmware\n",
+              millis() / 1000, wifiUp ? "" : "WiFi down ", bmsUp ? "" : "no fresh BMS data ",
+              canUp ? "" : "no CAN frame acknowledged (inverter off?) ");
     }
 }
 

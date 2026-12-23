@@ -31,10 +31,11 @@ namespace RollbackConfirm
         bool logNotConfirmed = false;
     };
 
+    // bmsUp/canUp mean "working now", not "worked once since boot" (#142).
     // imagePendingVerify is the caller's answer to "is the running OTA
     // partition still ESP_OTA_IMG_PENDING_VERIFY?", passed in rather than
     // queried here so this stays free of esp_ota_ops.h.
-    inline Action decide(State &state, bool wifiUp, bool bmsUp,
+    inline Action decide(State &state, bool wifiUp, bool bmsUp, bool canUp,
                           unsigned long nowMs, bool imagePendingVerify)
     {
         Action action;
@@ -42,7 +43,7 @@ namespace RollbackConfirm
         if (state.imageConfirmed || nowMs <= kConfirmAfterMs)
             return action;
 
-        if (wifiUp && bmsUp)
+        if (wifiUp && bmsUp && canUp)
         {
             state.imageConfirmed = true;
             action.confirmNow = true;

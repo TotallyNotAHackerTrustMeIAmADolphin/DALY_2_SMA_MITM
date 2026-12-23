@@ -26,6 +26,34 @@ namespace StatusFrame
         uint32_t lastCellMs = 0;
 
         bool ready() const { return haveBasicInfo && haveCellData; }
+
+        // Both reads within timeoutS; "never read" is stale.
+        bool fresh(uint32_t nowMs, int timeoutS) const
+        {
+            return Glideslope::isFresh(haveBasicInfo, nowMs, lastBasicInfoMs, timeoutS) &&
+                   Glideslope::isFresh(haveCellData, nowMs, lastCellMs, timeoutS);
+        }
+
+        // Age of the older of the two reads (uptime if one never happened).
+        uint32_t ageMs(uint32_t nowMs) const
+        {
+            return std::max(nowMs - lastBasicInfoMs, nowMs - lastCellMs);
+        }
+    };
+
+    // When a status frame was last acknowledged by another node on the CAN
+    // bus; written by canTask under dataMutex. Only the OTA confirmation
+    // reads it (#142).
+    struct CanLink
+    {
+        bool haveTxAck = false;
+        uint32_t lastTxAckMs = 0;
+
+        bool up(uint32_t nowMs) const
+        {
+            return Glideslope::isFresh(haveTxAck, nowMs, lastTxAckMs, kAckTimeoutS);
+        }
+        static constexpr int kAckTimeoutS = 5; // 20 status cycles
     };
 
     // Dashboard buttons, written by handleUIAction() and read/written back
@@ -224,9 +252,7 @@ namespace StatusFrame
         detail::updateAutoMaint(st.autoMaint, data.minCellVoltage, cfg);
         bool maintenanceActive = ui.manualMaintForce || st.autoMaint;
 
-        // Both read stamps within cfg.bmsTimeout; "never read" is stale.
-        bool fresh = Glideslope::isFresh(link.haveBasicInfo, nowMs, link.lastBasicInfoMs, cfg.bmsTimeout) &&
-                     Glideslope::isFresh(link.haveCellData, nowMs, link.lastCellMs, cfg.bmsTimeout);
+        bool fresh = link.fresh(nowMs, cfg.bmsTimeout);
 
         // Also computed inside calculateCCL/DCL; mirrored here for the
         // dashboard and telemetry only.

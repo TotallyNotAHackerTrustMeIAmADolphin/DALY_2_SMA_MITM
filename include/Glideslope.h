@@ -134,6 +134,9 @@ namespace Glideslope
     // trickleA; never applied to the hard 0A/gate-trickle branches (already
     // gated by the weak cell's own raw voltage).
     //
+    // The trickle floor never exceeds maxChargeA: a maximum below trickleA,
+    // 0 A included, wins on every branch (#140).
+    //
     // Maintenance (force charge) only caps the result at maintAmps: it can
     // never get more than normal charging would at the same cell voltages
     // and spread, whatever maintAmps is set to.
@@ -153,16 +156,17 @@ namespace Glideslope
         if (rawMaxV >= cfg.cvMaxCharge)
             return 0;
 
+        const float floorA = fminf(cfg.trickleA, cfg.maxChargeA);
         float factor = spreadFactor(spreadMv, cfg.spreadStartMv, cfg.spreadMaxMv);
 
         uint16_t limit;
         if (rawMaxV >= cfg.cvHighAlarmGate)
-            limit = toDeciAmps(cfg.trickleA);
+            limit = toDeciAmps(floorA);
         else if (smoothedMaxV > cfg.cvStartTaper)
             limit = taperLimit(cfg.cvHighAlarmGate - smoothedMaxV, cfg.cvHighAlarmGate - cfg.cvStartTaper,
-                               cfg.trickleA, cfg.maxChargeA, factor);
+                               floorA, cfg.maxChargeA, factor);
         else
-            limit = fullLimit(cfg.maxChargeA, cfg.trickleA, factor);
+            limit = fullLimit(cfg.maxChargeA, floorA, factor);
 
         return maintenanceActive ? std::min(limit, toDeciAmps(cfg.maintAmps)) : limit;
     }
@@ -170,7 +174,8 @@ namespace Glideslope
     // Discharge current limit - mirror image of calculateCCL. See its
     // comment for why the cutoff/gate use rawMinV while the taper uses
     // smoothedMinV, and for spreadMv (#24, smoothed) - derates the
-    // taper/full-current result only, clamped back up to limpDischargeA.
+    // taper/full-current result only, clamped back up to limpDischargeA. The
+    // limp floor never exceeds maxDischargeA (#140).
     inline uint16_t calculateDCL(const SystemConfig &cfg, float smoothedMinV, float rawMinV, uint16_t spreadMv, bool bmsFresh, bool maintenanceActive)
     {
         if (!bmsFresh)
@@ -186,14 +191,16 @@ namespace Glideslope
 
         if (rawMinV <= cfg.cvMinDischarge)
             return 0;
+
+        const float floorA = fminf(cfg.limpDischargeA, cfg.maxDischargeA);
         if (rawMinV <= cfg.cvLowAlarmGate)
-            return toDeciAmps(cfg.limpDischargeA);
+            return toDeciAmps(floorA);
 
         float factor = spreadFactor(spreadMv, cfg.spreadStartMv, cfg.spreadMaxMv);
 
         if (smoothedMinV < cfg.cvStartDTaper)
             return taperLimit(smoothedMinV - cfg.cvLowAlarmGate, cfg.cvStartDTaper - cfg.cvLowAlarmGate,
-                              cfg.limpDischargeA, cfg.maxDischargeA, factor);
-        return fullLimit(cfg.maxDischargeA, cfg.limpDischargeA, factor);
+                              floorA, cfg.maxDischargeA, factor);
+        return fullLimit(cfg.maxDischargeA, floorA, factor);
     }
 }

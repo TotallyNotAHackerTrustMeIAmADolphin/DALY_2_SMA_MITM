@@ -41,6 +41,7 @@ bool SMA_CAN::startDriver()
     twai_general_config_t g_config = TWAI_GENERAL_CONFIG_DEFAULT(_txPin, _rxPin, TWAI_MODE_NORMAL);
     g_config.tx_queue_len = kTwaiQueueLen;
     g_config.rx_queue_len = kTwaiQueueLen;
+    g_config.alerts_enabled = TWAI_ALERT_TX_SUCCESS; // for takeTxAck()
 
     twai_timing_config_t t_config = TWAI_TIMING_CONFIG_500KBITS();
     twai_filter_config_t f_config = TWAI_FILTER_CONFIG_ACCEPT_ALL();
@@ -99,6 +100,12 @@ void SMA_CAN::checkBusHealth()
         logTo(_debugCb, "[CAN] Bus-Off! Bypassing ESP-IDF bug with a nuclear driver reset...\n");
         twai_driver_uninstall();
     }
+}
+
+bool SMA_CAN::takeTxAck()
+{
+    uint32_t alerts = 0;
+    return !_driverDown && twai_read_alerts(&alerts, 0) == ESP_OK && (alerts & TWAI_ALERT_TX_SUCCESS);
 }
 
 void SMA_CAN::sendFrame(uint32_t id, uint8_t dlc, const uint8_t *data)

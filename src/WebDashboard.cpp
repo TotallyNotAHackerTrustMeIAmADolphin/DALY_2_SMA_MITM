@@ -81,10 +81,10 @@ void WebDashboard::broadcastLog(const char *msg)
     _events.send(msg, "log", millis());
 }
 
-void WebDashboard::broadcastTelemetry(const DashboardData &data)
+void WebDashboard::broadcastTelemetry(const DashboardData &data, const TelemetryJson::LinkStatus &link)
 {
     char json[1024]; // TelemetryJson::format() needs ~500 B; see its own comment.
-    if (TelemetryJson::format(data, json, sizeof(json)))
+    if (TelemetryJson::format(data, link, json, sizeof(json)))
         _events.send(json, "data", millis());
 }
 
@@ -355,8 +355,10 @@ void WebDashboard::setupRoutes()
 {
     _server.on("/", HTTP_GET, [](AsyncWebServerRequest *r)
                { r->send(200, "text/html", index_html); });
-    _server.on("/toggleMaint", HTTP_POST, [this](AsyncWebServerRequest *r)
-               { respondToAction(r, _actionCb, UiAction::ToggleMaint); });
+    _server.on("/forceCharge/on", HTTP_POST, [this](AsyncWebServerRequest *r)
+               { respondToAction(r, _actionCb, UiAction::ForceChargeOn); });
+    _server.on("/forceCharge/off", HTTP_POST, [this](AsyncWebServerRequest *r)
+               { respondToAction(r, _actionCb, UiAction::ForceChargeOff); });
     _server.on("/resetSMA", HTTP_POST, [this](AsyncWebServerRequest *r)
                { respondToAction(r, _actionCb, UiAction::ResetSma); });
     _server.on("/config", HTTP_GET, [this](AsyncWebServerRequest *r)

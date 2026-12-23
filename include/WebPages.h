@@ -68,9 +68,15 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
   .cell-max { border-color: #f44336; background: rgba(244, 67, 54, 0.1); }
   .cell-max span { color: #f44336; }
   
+  /* Old values (#139): greyed out, with the reason in the banner */
+  #banner { display: none; margin: 10px 15px 0 15px; padding: 12px; border-radius: 8px; background: #b71c1c; color: #fff; font-weight: bold; }
+  .stale .value, .stale .cell-box span { color: #777 !important; }
+  .btn:disabled { background: #555 !important; color: #ccc; cursor: default; }
+
   #console { box-sizing: border-box; width: 95%; max-width: 1000px; height: 300px; margin: 15px auto; background: #000; color: #00ff00; font-family: monospace; text-align: left; padding: 15px; overflow-y: scroll; border-radius: 8px; border: 1px solid #444; }
 </style></head><body>
 )rawliteral" NAV_BAR R"rawliteral(
+<div id="banner" role="alert"></div>
 <div class="grid">
   <div class="card"><div>Pack Voltage</div><div id="v" class="value">--</div></div>
   <div class="card"><div>Charge Limit (CCL)</div><div id="reqI" class="value">--</div></div>
@@ -88,7 +94,7 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
 </div>
 
 <div class="card" style="margin: 0 15px;">
-  <button class="btn btn-blue" id="mbtn" onclick="postAction('/toggleMaint')">TRIGGER FORCE CHARGE</button>
+  <button class="btn btn-blue" id="mbtn" onclick="toggleForce()">TRIGGER FORCE CHARGE</button>
   <button class="btn btn-red" onclick="if(confirm('Simulate battery disconnect?')) postAction('/resetSMA')">CLEAR SMA ERROR (Reset)</button>
 </div>
 <div id="console">Loading history...<br></div>
@@ -106,12 +112,51 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
   }
   function conReset(text) { con.textContent = ''; conAppend(text); }
 
-  // POSTs a UI action (toggleMaint/resetSMA); a 503 means the device held
-  // dataMutex too long to apply it, so the caller can just try again.
+  // POSTs a UI action; a 503 means the device held dataMutex too long to
+  // apply it, so the caller can just try again. Returns whether it applied.
   async function postAction(url) {
-    try { await fetchOk(url, { method: 'POST' }); }
-    catch (e) { alert('Action failed: ' + e.message); }
+    try { await fetchOk(url, { method: 'POST' }); return true; }
+    catch (e) { alert('Action failed: ' + e.message); return false; }
   }
+
+  // The button only controls the manual force charge. While just the
+  // automatic one runs there is nothing it could stop, so it is disabled
+  // and says why (#141).
+  let manualForce = false;
+  function showForce(active) {
+    const mb = document.getElementById('mbtn');
+    mb.disabled = active && !manualForce;
+    mb.textContent = manualForce ? 'STOP MANUAL FORCE CHARGE' : active ? 'AUTOMATIC FORCE CHARGE RUNNING' : 'TRIGGER FORCE CHARGE';
+    mb.style.background = manualForce ? '#ff9800' : '#0277bd';
+  }
+  async function toggleForce() {
+    const on = !manualForce;
+    if (!await postAction('/forceCharge/' + (on ? 'on' : 'off'))) return;
+    manualForce = on; // right away; the next data event confirms it
+    showForce(on);
+  }
+
+  // Old values must never look live (#139). The bridge sends a data event
+  // every few seconds even while the BMS is silent, so no event at all
+  // means the bridge itself is gone.
+  const OLD_AFTER_S = 15, OFFLINE_AFTER_S = 20;
+  let lastEventMs = Date.now(), fresh = true, ageS = 0, haveData = false;
+  function ago(s) { return s < 120 ? Math.round(s) + ' s' : Math.round(s / 60) + ' min'; }
+  function showStatus() {
+    const quietS = (Date.now() - lastEventMs) / 1000;
+    let msg = '';
+    if (quietS > OFFLINE_AFTER_S && (haveData || source.readyState !== EventSource.OPEN))
+      msg = 'No data from the bridge for ' + ago(quietS) + '. ' + (haveData ? 'The values below are old.' : 'It may be offline.');
+    else if (!fresh)
+      msg = 'BMS data lost: last complete reading ' + ago(ageS) + ' ago. Charge and discharge limits are 0 A. The other values below are old.';
+    else if (ageS > OLD_AFTER_S)
+      msg = 'No complete BMS reading for ' + ago(ageS) + '. Limits drop to 0 A when the BMS timeout is reached.';
+    const b = document.getElementById('banner');
+    if (b.textContent !== msg) b.textContent = msg;
+    b.style.display = msg ? 'block' : 'none';
+    document.body.classList.toggle('stale', msg !== '');
+  }
+  setInterval(showStatus, 1000);
 
   // Seed the console with the tail of today's SD .log file on load, so it
   // shows recent history instead of only events that happen to fire after
@@ -136,6 +181,8 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
   var source = new EventSource('/events');
   source.addEventListener('data', function(e) {
     var obj = JSON.parse(e.data);
+    lastEventMs = Date.now(); haveData = true; fresh = !!obj.fresh; ageS = obj.ageS;
+    showStatus();
     document.getElementById('v').innerHTML = obj.v.toFixed(2) + " V";
     document.getElementById('reqI').innerHTML = obj.reqI.toFixed(1) + " A";
     // maxC/minC are the smoothed (~48s moving average) values. The raw
@@ -167,9 +214,8 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
     if (obj.w < -0.5) wEl.classList.add('negative-val');
     else wEl.classList.remove('negative-val');
 
-    const mb = document.getElementById('mbtn');
-    if(obj.force) { mb.innerHTML = "STOP FORCE CHARGE"; mb.style.background = "#ff9800"; }
-    else { mb.innerHTML = "TRIGGER FORCE CHARGE"; mb.style.background = "#0277bd"; }
+    manualForce = !!obj.manual;
+    showForce(!!obj.force);
 
     // Render 16 cells
     if(obj.cells && obj.cells.length > 0) {
@@ -217,7 +263,7 @@ const char config_html[] PROGMEM = HTML_HEAD("Settings") R"rawliteral(
       !!IN_cvt!!</div>
     <div class="row"><div class="text-group"><strong>!!LABEL_cag!!</strong><span class="desc">Voltage where balancing floor is reached.</span></div>
       !!IN_cag!!</div>
-    <div class="row"><div class="text-group"><strong>!!LABEL_ta!!</strong><span class="desc">Constant current floor for balancing.</span></div>
+    <div class="row"><div class="text-group"><strong>!!LABEL_ta!!</strong><span class="desc">Constant current floor for balancing. Never above Max Charge Amps.</span></div>
       !!IN_ta!!</div>
     <div class="row"><div class="text-group"><strong>!!LABEL_cmv!!</strong><span class="desc">Absolute cell safety cutoff (Hard Floor).</span><span class="hint">max = Daly OV protection minus a 100 mV margin (#8)</span></div>
       !!IN_cmv!!</div>
@@ -237,7 +283,7 @@ const char config_html[] PROGMEM = HTML_HEAD("Settings") R"rawliteral(
       !!IN_cdvt!!</div>
     <div class="row"><div class="text-group"><strong>!!LABEL_clag!!</strong><span class="desc">Entry point for keeping-alive mode.</span></div>
       !!IN_clag!!</div>
-    <div class="row"><div class="text-group"><strong>!!LABEL_ld_v2!!</strong><span class="desc">Minimum keeping-alive current floor.</span></div>
+    <div class="row"><div class="text-group"><strong>!!LABEL_ld_v2!!</strong><span class="desc">Minimum keeping-alive current floor. Never above Max Discharge Amps.</span></div>
       !!IN_ld_v2!!</div>
     <div class="row"><div class="text-group"><strong>!!LABEL_cmdv!!</strong><span class="desc">Absolute floor to prevent cell reversal.</span></div>
       !!IN_cmdv!!</div>

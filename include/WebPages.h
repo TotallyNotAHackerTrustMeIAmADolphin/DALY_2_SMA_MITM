@@ -94,7 +94,7 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
 </div>
 
 <div class="card" style="margin: 0 15px;">
-  <button class="btn btn-blue" id="mbtn" onclick="toggleForce()">TRIGGER FORCE CHARGE</button>
+  <button class="btn btn-blue" id="mbtn" onclick="toggleForce()" disabled autocomplete="off">FORCE CHARGE: WAITING FOR DATA</button>
   <button class="btn btn-red" onclick="if(confirm('Simulate battery disconnect?')) postAction('/resetSMA')">CLEAR SMA ERROR (Reset)</button>
 </div>
 <div id="console">Loading history...<br></div>
@@ -121,7 +121,8 @@ const char index_html[] PROGMEM = HTML_HEAD("BMS Bridge Pro") R"rawliteral(
 
   // The button only controls the manual force charge. While just the
   // automatic one runs there is nothing it could stop, so it is disabled
-  // and says why (#141).
+  // and says why (#141). Also disabled until the first data event, since
+  // the page doesn't know before then whether one is running.
   let manualForce = false, autoForce = false;
   function showForce() {
     const mb = document.getElementById('mbtn');

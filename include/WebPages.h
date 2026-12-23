@@ -27,7 +27,8 @@
 
 // logs_html/graphs_html's toolbar markup; the only difference between the two
 // pages is which function Reload calls, so that's the macro's argument.
-#define FILE_TOOLBAR(reloadFn) "<div class=\"toolbar\"><select id=\"fileSelect\"></select><button class=\"btn\" onclick=\"" reloadFn "()\">Reload</button><a id=\"downloadLink\" class=\"btn\" style=\"text-decoration:none;\" href=\"#\" download>Download</a></div>"
+// Picking a file re-points Download at it right away, without a Reload (#136).
+#define FILE_TOOLBAR(reloadFn) "<div class=\"toolbar\"><select id=\"fileSelect\" onchange=\"armDownload(this)\"></select><button class=\"btn\" onclick=\"" reloadFn "()\">Reload</button><a id=\"downloadLink\" class=\"btn\" style=\"text-decoration:none;\" href=\"#\" download>Download</a></div>"
 
 // Single source of truth for the "fetch a file list, filter it, optionally
 // populate a <select>, auto-select the newest" JS shared by index_html's

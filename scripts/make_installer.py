@@ -74,9 +74,9 @@ def main():
     manifest = {
         "name": "BMS Bridge",
         "version": version,
-        # A first install always erases, so nothing of a previous owner stays
-        # on the board and WiFi setup follows by itself. Updates never erase.
-        "new_install_prompt_erase": False,
+        # Ask before erasing (default: no) instead of always doing it: a board
+        # that already runs in its system must keep its limits.
+        "new_install_prompt_erase": True,
         "new_install_improv_wait_time": 20,
         "builds": [{"chipFamily": "ESP32", "parts": [{"path": n, "offset": o} for n, o in PARTS]}],
     }

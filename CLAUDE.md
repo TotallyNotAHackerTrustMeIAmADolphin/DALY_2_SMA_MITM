@@ -90,6 +90,9 @@ change against `test/test_glideslope/`, `test/test_statusframe/` and
   (`BRIDGE_PUBLIC_BUILD`) must never include it, and keeps its 0 A default
   limits (`docs/adr/0003-...md`). Never hand out a default-env binary: it
   contains the WiFi password.
+- Both builds keep the settings in NVS namespace `bms-bridge`, and the
+  installer never erases unless the user asks it to: updating a running board must keep
+  its limits.
 - `ESPAsyncWebServer`/`AsyncTCP` pinned exactly in `platformio.ini`; bump
   deliberately (#11, lwIP thread).
 

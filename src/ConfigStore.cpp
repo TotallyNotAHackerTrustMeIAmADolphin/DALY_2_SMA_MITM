@@ -4,13 +4,9 @@
 
 namespace
 {
-#ifdef BRIDGE_PUBLIC_BUILD
-    // Its own, so a board that ran an own build before still starts at 0 A
-    // instead of with that pack's limits (docs/adr/0003-...md).
-    constexpr const char *kNvsNamespace = "bms-public";
-#else
+    // The same in every version and in both builds, so a board keeps its
+    // limits whichever way it is updated (docs/adr/0003-...md).
     constexpr const char *kNvsNamespace = "bms-bridge";
-#endif
 }
 
 void ConfigStore::load(SystemConfig &cfg, LogSink log)

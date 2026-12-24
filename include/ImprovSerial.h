@@ -359,8 +359,7 @@ namespace ImprovSerial
 
     public:
         // Must equal the manifest's "name" (scripts/make_installer.py), or
-        // the installer offers "install" (erasing the settings) instead of
-        // "update".
+        // the installer offers "install" instead of "update".
         static const char *kFirmwareName() { return "BMS Bridge"; }
 
     private:

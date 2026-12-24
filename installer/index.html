@@ -12,7 +12,8 @@
   main { max-width: 720px; margin: 0 auto; padding: 32px 18px 60px; }
   h1 { font-size: 30px; line-height: 1.2; margin: 0 0 8px; }
   h2 { font-size: 21px; margin: 0 0 8px; }
-  p, ul { margin: 8px 0; } ul { padding-left: 22px; }
+  p, ul, ol { margin: 8px 0; } ul, ol { padding-left: 24px; } li { margin: 4px 0; }
+  h1.part { font-size: 25px; margin-top: 40px; }
   .lead { color: var(--soft); }
   section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-top: 16px; }
   .stop { background: var(--stopbg); border-color: var(--stop); }
@@ -28,7 +29,9 @@
 <body>
 <main>
 <h1>Install the BMS Bridge</h1>
-<p class="lead">Puts the program on your board and connects it to your WiFi. It takes about five minutes, and usually you don't need to install anything on your computer.</p>
+<p class="lead">Puts the program on your board and connects it to your WiFi. You need a computer with <b>Chrome</b> or <b>Edge</b> (a phone won't do) and a USB cable that carries data, not only power.</p>
+<p><b>Is your board already running in your system?</b> Follow <a href="#running">Update a running board</a>. Your limits are kept.<br>
+<b>Is it a new board, or one from another system?</b> Follow <a href="#new">Set up a new board</a>.</p>
 
 <section>
   <h2>Only for this system</h2>
@@ -37,19 +40,61 @@
     <li>Battery: <b>16 LiFePO4 cells in series</b> with a <b>Daly Smart BMS</b> that has RS485</li>
     <li>Inverter: <b>SMA Sunny Island</b></li>
   </ul>
-  <p>Anything different? Stop here and ask first.</p>
+  <p>It isn't made for anything else.</p>
 </section>
 
+<h1 class="part" id="running">Update a running board</h1>
+<section>
+  <h2>1. Before you start</h2>
+  <ol>
+    <li>Open the board's page, go to <b>Configuration</b> and take screenshots of <b>all</b> values. You need them at the end. If the page doesn't open, ask me before you change anything.</li>
+    <li>Take a photo of the cables on the board.</li>
+    <li>Switch the inverter off. You have no battery power until you are finished. Your router and computer need power from somewhere else if the inverter supplies them.</li>
+    <li>Disconnect the battery (RS485) and inverter (CAN) cables and the power supply from the board.</li>
+  </ol>
+</section>
+<section>
+  <h2>2. Install</h2>
+  <ol>
+    <li>Plug the board into the computer with the USB cable and click the button.</li>
+    <li>Choose the USB device in the list.</li>
+    <li>Click <b>Install BMS Bridge</b> or <b>Update BMS Bridge</b>, whichever is offered.</li>
+    <li>If you are asked about <b>Erase device</b>: <b>don't tick it.</b> It would delete your limits. Click <b>Next</b>, then <b>Install</b>, and wait about two minutes.</li>
+    <li>Click <b>Next</b>. If <b>Connect to Wi-Fi</b> is offered, click it, pick your network and type the password. The board only knows 2.4 GHz networks. <b>Never click Erase User Data</b>, that also deletes your limits.</li>
+    <li>Click <b>Visit Device</b> and save the page as a bookmark. The address may be new.</li>
+  </ol>
+  <esp-web-install-button manifest="manifest.json">
+    <button class="go" slot="activate">Update my board</button>
+    <p slot="unsupported"><b>This browser can't do it.</b> Open this page in Chrome or Edge on a computer.</p>
+    <p slot="not-allowed"><b>This page must be opened with https.</b></p>
+  </esp-web-install-button>
+</section>
+<section class="stop">
+  <h2>3. Check the limits before you reconnect anything</h2>
+  <p>Open <b>Configuration</b> on the board's page and compare <b>every</b> value with your screenshots. If one is different, enter the old value and save. If the board refuses a value, don't reconnect it yet and ask me.</p>
+  <p>Rows that aren't in your screenshots are new, leave them as they are. A red banner about missing battery data is normal until you reconnect the BMS.</p>
+</section>
+<section>
+  <h2>4. Reconnect</h2>
+  <ol>
+    <li>Unplug USB. Reconnect the cables exactly as in your photo, then the power supply.</li>
+    <li>Open the board's page. After a few seconds you should see 16 cell voltages and no red banner.</li>
+    <li>Switch the inverter on and watch it for a while. It should charge and discharge as before. If the cells are uneven by more than 60 mV, it now allows less current than an older version did.</li>
+  </ol>
+  <p>Not as before? Switch the inverter off and send me a screenshot of the board's page.</p>
+</section>
+
+<h1 class="part" id="new">Set up a new board</h1>
 <section>
   <h2>1. Install the program</h2>
-  <p>You need a computer with <b>Chrome</b> or <b>Edge</b> (a phone won't do), and a USB cable that carries data, not only power.</p>
   <ul>
     <li>Disconnect the battery and inverter cables from the board. Only USB may be connected.</li>
     <li>Plug the board into the computer and click the button.</li>
-    <li>Choose the new USB device in the list, then <b>Install BMS Bridge</b>. Everything already on the board is erased.</li>
+    <li>Choose the new USB device in the list, then <b>Install BMS Bridge</b>. Tick <b>Erase device</b>, so that no limits from another battery stay on it.</li>
+    <li>No <b>Install</b> in the window? Then this program is already on the board. Click <b>Update BMS Bridge</b> if it's there, then <b>Erase User Data</b>.</li>
   </ul>
   <esp-web-install-button manifest="manifest.json">
-    <button class="go" slot="activate">Install or update</button>
+    <button class="go" slot="activate">Install on a new board</button>
     <p slot="unsupported"><b>This browser can't do it.</b> Open this page in Chrome or Edge on a computer.</p>
     <p slot="not-allowed"><b>This page must be opened with https.</b></p>
   </esp-web-install-button>
@@ -63,14 +108,12 @@
 </section>
 
 <section class="stop">
-  <h2>Stop: from here you need an expert</h2>
-  <p>The battery can deliver enough current to start a fire. The next steps must be done by someone who knows battery systems, with the system switched off while wiring.</p>
-  <p>What that person must know:</p>
+  <h2>What the board does and doesn't do</h2>
   <ul>
-    <li>Never switch off the protection in the BMS. This board can only ask the inverter to slow down. It can't disconnect the battery.</li>
-    <li>The board doesn't look at the temperature. The BMS itself must block charging below 0 °C.</li>
-    <li>The BMS must cut off charging at 3.65 V per cell. The board's voltage limits are chosen to stay below that.</li>
-    <li>The board's page has no login. Everyone in your WiFi can change the limits, so don't put it in a guest network.</li>
+    <li>It only tells the inverter how much current is allowed. It can't disconnect the battery, so leave all protections in the BMS switched on.</li>
+    <li>It ignores the temperature. The BMS itself must block charging below 0 °C.</li>
+    <li>Its voltage limits assume that the BMS cuts off charging at 3.65 V per cell.</li>
+    <li>Its page has no login. Everyone in your WiFi can change the limits, so don't put it in a guest network.</li>
   </ul>
 </section>
 
@@ -79,13 +122,13 @@
   <ul>
     <li>Connect only the BMS: RS485 <b>A</b>, <b>B</b> and <b>GND</b> to the same names on the Daly.</li>
     <li>Power the board and open its page. After a few seconds you should see 16 cell voltages.</li>
-    <li>Compare some of them with a multimeter.</li>
+    <li>Check them against a multimeter once.</li>
   </ul>
 </section>
 
 <section>
   <h2>4. Enter your limits</h2>
-  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Stay well below what your cells, cables, fuses and BMS can take, and start low.</p>
+  <p>A new board allows <b>0 A</b> in both directions, so nothing works until you do this. On the <b>Configuration</b> page, enter <b>Max Charge Amps</b> and <b>Max Discharge Amps</b>. Trickle and limp current never go above them. If they aren't at 0 A before you enter anything, the board wasn't erased: go back to step 1.</p>
 </section>
 
 <section>
@@ -99,25 +142,20 @@
   <p>Check the pins in the manual of your inverter. The cable needs a 120 Ω terminator at both ends. Stay with it for the first full charge and discharge.</p>
 </section>
 
+<h1 class="part" id="help">Help</h1>
 <section>
   <h2>Something isn't right?</h2>
   <div class="wide"><table>
     <tr><th>What you see</th><th>What to do</th></tr>
     <tr><td>The board isn't in the list</td><td>Try another USB cable first. If that doesn't help, close the list: the page then shows links to the USB driver.</td></tr>
     <tr><td>"Failed to initialize"</td><td>Hold the BOOT button on the board while you click Install.</td></tr>
-    <tr><td>The board is already installed, but only <b>Install</b> is offered, no WiFi and no update</td><td><b>Don't click Install:</b> that would erase your WiFi and limits. Close the window, wait 10 seconds and click the button again.</td></tr>
+    <tr><td>After installing, only <b>Install</b> is offered and nothing about WiFi</td><td>The board was still starting. Close the window, wait 10 seconds and click the button again.</td></tr>
     <tr><td>WiFi doesn't connect</td><td>Check the password, and that the network is 2.4 GHz.</td></tr>
-    <tr><td>New router or new WiFi password</td><td>Disconnect the board as described under "Updating later". Then plug it into the computer, click the button above and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept.</td></tr>
-    <tr><td>The board's page doesn't open</td><td>Your router may have given it a new address. Look for "BMS-Bridge" in the router's device list. Or disconnect the board as described under "Updating later", plug it into the computer, click the button above and choose <b>Visit Device</b>. If that isn't offered, close the window, wait 10 seconds and click the button again.</td></tr>
+    <tr><td>New router or new WiFi password</td><td>Switch the inverter off and disconnect all cables from the board. Plug it into the computer, click <b>Update my board</b> and choose <b>Change Wi-Fi</b> or <b>Connect to Wi-Fi</b>. Your limits are kept. Then do step 4 of <a href="#running">Update a running board</a>.</td></tr>
+    <tr><td>The board's page doesn't open</td><td>Your router may have given it a new address. Look for "BMS-Bridge" in the router's device list. Or switch the inverter off, disconnect all cables from the board, plug it into the computer, click <b>Update my board</b> and choose <b>Visit Device</b>. If that isn't offered, close the window, wait 10 seconds and click the button again. Then do step 4 of <a href="#running">Update a running board</a>.</td></tr>
     <tr><td>Grey numbers and a red banner</td><td>The banner says what is missing. Check that cable.</td></tr>
-    <tr><td>The battery doesn't charge or discharge</td><td>Check that both limits in step 4 are above 0 A.</td></tr>
+    <tr><td>The battery doesn't charge or discharge</td><td>On the <b>Configuration</b> page, check that Max Charge Amps and Max Discharge Amps aren't 0 A.</td></tr>
   </table></div>
-</section>
-
-<section>
-  <h2>Updating later</h2>
-  <p>While the board is on USB or restarting, the inverter gets no messages from it. So switch the inverter off first and disconnect the battery and inverter cables from the board. Then click the button in step 1 and choose <b>Update BMS Bridge</b>. WiFi and limits are kept.</p>
-  <p>Afterwards reconnect the cables as before and switch the inverter back on last. Check that the board's page shows no red banner.</p>
 </section>
 
 <footer>

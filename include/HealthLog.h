@@ -1,7 +1,7 @@
 #pragma once
 
 // Whether a 10-minute health sample is worth a log line - see the Health
-// bullet under Diagnostics in CLAUDE.md for what triggers one. Pure, so
+// bullet in the bridge-diagnostics skill for what triggers one. Pure, so
 // test/test_healthlog runs this code natively.
 
 #include <stdint.h>

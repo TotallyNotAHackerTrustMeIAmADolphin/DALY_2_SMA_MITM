@@ -66,7 +66,7 @@ def main():
     for name, _ in PARTS:
         src = boot_app0() if name == "boot_app0.bin" else os.path.join(BUILD, name)
         shutil.copy(src, os.path.join(out, name))
-    # Needed to decode a core dump of this version (CLAUDE.md).
+    # Needed to decode a core dump of this version (bridge-diagnostics skill).
     shutil.copy(os.path.join(BUILD, "firmware.elf"), os.path.join(out, "firmware.elf"))
     shutil.copy(os.path.join(ROOT, "installer", "index.html"), out)
 

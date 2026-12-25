@@ -289,9 +289,9 @@ pio test -e native   # unit tests, on your computer
 
 The limit math is in [`include/Glideslope.h`](include/Glideslope.h), and what gets
 sent each cycle is decided in [`include/StatusFrame.h`](include/StatusFrame.h). Both
-are plain C++ with no hardware dependencies. [`CLAUDE.md`](CLAUDE.md) has the full
-module map and the rules every change must keep, and [`docs/adr/`](docs/adr/)
-explains the bigger decisions.
+are plain C++ with no hardware dependencies. [`CLAUDE.md`](CLAUDE.md) has the rules
+every change must keep, [`docs/architecture.md`](docs/architecture.md) the full module
+map, and [`docs/adr/`](docs/adr/) explains the bigger decisions.
 
 Found a problem? Open an issue and attach that day's log and CSV.
 
